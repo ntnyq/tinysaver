@@ -41,6 +41,7 @@ export interface ResolvedStreamSource {
 /**
  * Reads the response length only when it describes the bytes Fetch exposes.
  *
+ * @param response - Fetch response whose exposed headers describe the body.
  * @returns A positive safe byte count, or 0 when the length is unreliable.
  */
 function getExpectedBytes(response: Response): number {
@@ -116,14 +117,26 @@ export function toReadableStream(
   let cancelled = false
 
   return new ReadableStream<Uint8Array>({
+    /**
+     * Stops pending pulls from enqueuing data and closes the iterator.
+     *
+     * @returns A promise that settles with iterator cleanup.
+     */
     async cancel() {
       cancelled = true
       await iterator.return?.()
     },
+    /**
+     * Copies each chunk before the iterator can reuse its buffer.
+     *
+     * @param controller - Receives bytes, end of stream, or iterator errors.
+     * @returns A promise that resolves after handling one iterator result.
+     */
     async pull(controller) {
       try {
         const result = await iterator.next()
 
+        // Cancellation may have closed the stream while next() was pending.
         if (cancelled) {
           return
         }
@@ -162,6 +175,9 @@ export async function consumeStream(
   let loadedBytes = 0
   let taskStartedAt = performance.now()
 
+  /**
+   * Requests cancellation without waiting for source cleanup.
+   */
   const abortStream = () => {
     // A source's cancel hook can remain pending indefinitely.
     reader.cancel(createAbortError()).catch(() => null)
@@ -181,6 +197,8 @@ export async function consumeStream(
       // oxlint-disable-next-line no-await-in-loop
       const { done, value } = await waitWithSignal(reader.read(), signal)
 
+      // Cancelling a pending read can resolve it with done set to true. Check
+      // the signal before treating that result as end of input.
       throwIfAborted(signal)
 
       if (done) {

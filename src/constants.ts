@@ -26,9 +26,39 @@ export const DEFAULT_TEXT_MIME = 'text/plain;charset=utf-8'
 export const DEFAULT_JSON_MIME = 'application/json;charset=utf-8'
 
 /**
- * Default maximum bytes buffered before saving a stream through a Blob.
+ * Maximum source bytes buffered by default for a Blob download (256 MiB).
  */
 export const DEFAULT_STREAM_MAX_BUFFER_BYTES = 256 * 1024 * 1024
+
+/**
+ * Lifecycle phases reported by the `onPhaseChange` callback.
+ */
+export const DOWNLOAD_PHASE = {
+  /**
+   * Checks cross-origin access with a HEAD request.
+   */
+  probing: 'probing',
+  /**
+   * Starts a remote GET or stream consumption workflow.
+   */
+  downloading: 'downloading',
+  /**
+   * Prepares a Blob URL or opens the file picker.
+   */
+  saving: 'saving',
+  /**
+   * Follows the same completion rules as the `onComplete` callback.
+   */
+  completed: 'completed',
+  /**
+   * Reports a failure other than an `AbortError`.
+   */
+  error: 'error',
+  /**
+   * Reports an `AbortError`, including cancellation by timeout.
+   */
+  aborted: 'aborted',
+} as const
 
 /**
  * Download defaults independent of request state and lifecycle callbacks.
@@ -53,11 +83,38 @@ export type DefaultDownloadOptions = Required<
  * User-provided options are merged over these values for each download.
  */
 export const DEFAULT_DOWNLOAD_OPTIONS: DefaultDownloadOptions = {
+  /**
+   * Preserve the source bytes unless the caller requests a UTF-8 BOM.
+   */
   autoBom: false,
+  /**
+   * Delay in milliseconds before revoking a generated Blob URL after
+   * the click is dispatched, skipped, or cancelled.
+   */
   revokeTimeout: 40_000,
+  /**
+   * Delay in milliseconds. Zero keeps direct URL clicks synchronous and
+   * schedules generated Blob URL clicks on a timer.
+   */
   clickDelay: 0,
+  /**
+   * Set the anchor's download attribute for named downloads.
+   */
   openInNewTab: false,
+  /**
+   * Dispatch the synthetic click for anchor-based saves.
+   */
   disableClick: false,
+  /**
+   * Allow the CORS probe or GET request for cross-origin URLs.
+   */
+  navigateDirectly: false,
+  /**
+   * Probe cross-origin URLs with HEAD before starting a GET request.
+   */
   skipHead: false,
+  /**
+   * Use anchor downloads for Blobs and buffer streams into Blobs.
+   */
   preferFileSystemAccess: false,
 }

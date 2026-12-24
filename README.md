@@ -5,7 +5,8 @@
 [![NPM DOWNLOADS](https://img.shields.io/npm/dy/tinysaver.svg)](https://www.npmjs.com/package/tinysaver)
 [![LICENSE](https://img.shields.io/github/license/ntnyq/tinysaver.svg)](https://github.com/ntnyq/tinysaver/blob/main/LICENSE)
 
-Modern replacement of file-saver.js.
+A TypeScript-first alternative to FileSaver.js for modern browsers, with
+progress tracking, cancellation, streaming, and File System Access support.
 
 ## 📦 Install
 
@@ -20,6 +21,55 @@ yarn add tinysaver
 ```shell
 pnpm add tinysaver
 ```
+
+## Migrating from FileSaver.js
+
+Replace the package name in named imports. For a default import,
+`require('file-saver')`, or `window.saveAs`, switch to the named ESM export.
+Tinysaver ships ESM only and leaves browser globals unchanged.
+
+```ts
+import { saveAs } from 'tinysaver'
+
+const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
+saveAs(file)
+```
+
+- Keep the `saveAs(blobOrUrl, filename?, options?)` call. Use
+  `{ autoBom: true }` for UTF-8 text or XML with an explicit UTF-8 charset.
+- Same-origin strings (including Blob URLs) and data URLs dispatch the click
+  before `saveAs` returns by default. You can revoke your own Blob URL
+  immediately afterward. With a positive `clickDelay`, wait for
+  `saveAsAsync` to settle before revoking it. Passing a Blob directly lets
+  tinysaver schedule the click and manage the URL lifetime.
+- Both entry points can be imported during server-side rendering. Call save
+  functions from client-side event handlers. Without a browser window and
+  document, `saveAs` throws and `saveAsAsync` rejects. Both notify `onError`
+  before any `onStart` callback runs.
+
+### Cross-origin URLs
+
+By default, tinysaver sends an asynchronous HEAD request. A successful CORS
+probe leads to a GET with progress reporting. A failed probe triggers a new
+tab, which browsers may block if user activation expires during the request.
+
+If the server expects browser navigation, call `saveAs` directly from a user
+gesture with the default zero delay.
+
+```ts
+import { saveAs } from 'tinysaver'
+
+document.querySelector('#save')?.addEventListener('click', () => {
+  saveAs('https://files.example/report', undefined, { navigateDirectly: true })
+})
+```
+
+`navigateDirectly` takes precedence over `skipHead` for cross-origin URLs.
+It opens the original URL in a new tab without a probe or XHR. The browser
+and server determine whether to display or download the response and which
+filename to use. Navigation ignores `fetchOptions` and emits no byte progress.
+Use `skipHead` for CORS GET requests that need headers or progress.
+`openInNewTab` alone still allows the default probe and transfer.
 
 ## 🚀 Usage
 
@@ -232,7 +282,9 @@ tinysaver targets the following browser versions and newer:
 - Firefox 78
 - Safari 14
 
-Internet Explorer is not supported.
+Internet Explorer and embedded WebViews are outside the supported targets.
+In particular, tinysaver has no macOS WebView fallback. Embedded apps should
+verify anchor downloads and new-tab handling in their host environment.
 
 ## 📚 API
 
@@ -340,7 +392,7 @@ The library includes comprehensive unit tests covering:
 
 ### Compatibility Matrix
 
-- Unit tests run in `jsdom` for deterministic behavior.
+- Unit tests use `jsdom` for browser APIs and Node for SSR imports and errors.
 - Browser tests run in Chromium, Firefox, and WebKit through Playwright.
 - Production builds target Chrome 87, Edge 88, Firefox 78, and Safari 14.
 - Downloads use the standard anchor `download` attribute and `URL` API.
@@ -352,6 +404,9 @@ Run tests with:
 pnpm test
 pnpm test:browser
 ```
+
+Run `pnpm test:bundle` to rebuild the package and report the minified and
+gzip sizes of a browser ESM bundle importing only `saveAs`.
 
 ## 🧪 Playground
 

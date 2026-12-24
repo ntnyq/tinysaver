@@ -1,10 +1,12 @@
 import { isString } from '@ntnyq/utils'
-import { DEFAULT_DOWNLOAD_OPTIONS } from '../constants'
+import { DEFAULT_DOWNLOAD_OPTIONS, DOWNLOAD_PHASE } from '../constants'
 import { createAbortError, throwIfAborted } from '../shared/abort'
 import type { DownloadOptions } from '../types'
 
 /**
  * Dispatches a bubbling, cancelable click on the download element.
+ *
+ * @param element - Target of the synthetic click.
  */
 function clickElement(element: HTMLElement) {
   const event = new MouseEvent('click', {
@@ -23,10 +25,7 @@ function clickElement(element: HTMLElement) {
  * @param options - Download options containing delay and cancellation settings.
  * @returns A promise that rejects when the effective signal is aborted.
  */
-export function clickAfterDelay(
-  element: HTMLElement,
-  options: DownloadOptions,
-) {
+function clickAfterDelay(element: HTMLElement, options: DownloadOptions) {
   const signal = options.signal
 
   if (signal?.aborted === true) {
@@ -51,6 +50,7 @@ export function clickAfterDelay(
 
   return delay
     .then(() => {
+      // Cancellation can occur between timer resolution and click dispatch.
       throwIfAborted(signal)
 
       return clickElement(element)
@@ -66,6 +66,11 @@ export function clickAfterDelay(
 
 /**
  * Handles cross-origin URLs that require a CORS check or navigation.
+ *
+ * @param url - Cross-origin URL to save.
+ * @param name - Suggested filename for a downloaded Blob.
+ * @param options - Request settings and lifecycle callbacks.
+ * @returns A promise that settles after the remote workflow finishes.
  */
 type RemoteUrlDownload = (
   url: string,
@@ -76,6 +81,8 @@ type RemoteUrlDownload = (
 /**
  * Creates an anchor for navigation or a named download.
  *
+ * @param name - Suggested filename when downloading in the current tab.
+ * @param options - Settings that select a new tab or a named download.
  * @returns An anchor without an href, ready for a URL or Blob object URL.
  */
 function createDownloadAnchor(
@@ -96,14 +103,29 @@ function createDownloadAnchor(
 }
 
 /**
- * Runs the completion callback only after the delayed click succeeds.
+ * Dispatches a URL click in the caller's task unless a delay is requested.
+ * Callers using a delay must keep the URL valid until the click.
+ *
+ * @param anchor - Link to a caller-provided URL.
+ * @param options - Click delay and cancellation settings.
+ * @returns A promise that resolves after dispatch and anchor removal, or
+ * rejects on cancellation or dispatch failure.
  */
-function scheduleAnchorClick(
+export async function clickUrlAnchor(
   anchor: HTMLAnchorElement,
   options: DownloadOptions,
-  onClick: () => void,
 ) {
-  return clickAfterDelay(anchor, options).then(onClick)
+  if ((options.clickDelay ?? 0) > 0) {
+    return clickAfterDelay(anchor, options)
+  }
+
+  try {
+    throwIfAborted(options.signal)
+
+    return clickElement(anchor)
+  } finally {
+    anchor.remove()
+  }
 }
 
 /**
@@ -113,6 +135,9 @@ function scheduleAnchorClick(
  * @param name - Filename exposed through the anchor download attribute.
  * @param options - Download lifecycle and browser behavior options.
  * @param downloadRemoteUrl - Remote URL workflow used for cross-origin sources.
+ * @returns The pending save, or `undefined` for synchronous completion.
+ * Remote failures are reported through the remote workflow's callbacks.
+ * @throws An `AbortError` if the signal is already aborted.
  */
 export function saveWithDownloadAttribute(
   source: string | Blob,
@@ -127,6 +152,7 @@ export function saveWithDownloadAttribute(
   if (isString(source)) {
     anchor.href = source
 
+    // Data URLs have opaque origins but already contain the download bytes.
     if (anchor.protocol !== 'data:' && anchor.origin !== location.origin) {
       return downloadRemoteUrl(source, name, options).catch(() => {
         // The remote workflow already reported this lifecycle error.
@@ -134,19 +160,21 @@ export function saveWithDownloadAttribute(
     }
 
     if (options.disableClick === true) {
-      options.onPhaseChange?.('completed')
+      options.onPhaseChange?.(DOWNLOAD_PHASE.completed)
       options.onComplete?.()
 
       return undefined
     }
 
-    return scheduleAnchorClick(anchor, options, () => {
-      options.onPhaseChange?.('completed')
+    return clickUrlAnchor(anchor, options).then(() => {
+      options.onPhaseChange?.(DOWNLOAD_PHASE.completed)
       options.onComplete?.()
+
+      return undefined
     })
   }
 
-  options.onPhaseChange?.('saving')
+  options.onPhaseChange?.(DOWNLOAD_PHASE.saving)
   const objectUrl = URL.createObjectURL(source)
 
   anchor.href = objectUrl
@@ -157,6 +185,9 @@ export function saveWithDownloadAttribute(
 /**
  * Schedules object URL cleanup even if the click fails or is cancelled.
  *
+ * @param anchor - Download link whose href is the object URL.
+ * @param objectUrl - Blob URL to revoke after the configured delay.
+ * @param options - Click, cancellation, cleanup, and lifecycle settings.
  * @returns The click promise, or `undefined` when clicks are disabled.
  */
 function saveObjectUrl(
@@ -164,6 +195,9 @@ function saveObjectUrl(
   objectUrl: string,
   options: DownloadOptions,
 ) {
+  /**
+   * Delays revocation so the browser can start reading the Blob.
+   */
   const scheduleRevoke = () => {
     setTimeout(
       () => URL.revokeObjectURL(objectUrl),
@@ -172,18 +206,23 @@ function saveObjectUrl(
   }
 
   if (options.disableClick === true) {
+    // With no click promise, schedule cleanup before any callback can throw.
     scheduleRevoke()
 
     throwIfAborted(options.signal)
 
-    options.onPhaseChange?.('completed')
+    options.onPhaseChange?.(DOWNLOAD_PHASE.completed)
     options.onComplete?.()
 
     return undefined
   }
 
-  return scheduleAnchorClick(anchor, options, () => {
-    options.onPhaseChange?.('completed')
-    options.onComplete?.()
-  }).finally(scheduleRevoke)
+  return clickAfterDelay(anchor, options)
+    .then(() => {
+      options.onPhaseChange?.(DOWNLOAD_PHASE.completed)
+      options.onComplete?.()
+
+      return undefined
+    })
+    .finally(scheduleRevoke)
 }

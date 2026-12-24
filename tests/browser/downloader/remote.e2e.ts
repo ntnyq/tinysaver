@@ -179,3 +179,50 @@ test('cancels a delayed CORS download after its transfer completes', async ({
   expect(result).toBe('AbortError')
   expect(downloadCount).toBe(0)
 })
+
+for (const direct of [false, true]) {
+  test(
+    direct
+      ? 'navigates directly without probing'
+      : 'opens a new tab after a failed CORS probe',
+    async ({ page, context }) => {
+      const url = 'https://files.example/manual'
+      const methods: string[] = []
+
+      await context.route(url, async route => {
+        const method = route.request().method()
+
+        methods.push(method)
+        await route.fulfill({
+          status: method === 'HEAD' ? 405 : 200,
+          contentType: 'text/html',
+          body: method === 'HEAD' ? '' : '<p>Manual</p>',
+        })
+      })
+      await page.evaluate(
+        input => {
+          document.querySelector('#save')?.addEventListener('click', () => {
+            window.savePromise = window.tinysaver.saveAsAsync(
+              input.url,
+              'manual',
+              {
+                navigateDirectly: input.direct,
+              },
+            )
+          })
+        },
+        { url, direct },
+      )
+
+      const popupPromise = page.waitForEvent('popup')
+
+      await page.click('#save')
+      const popup = await popupPromise
+
+      await page.evaluate(() => window.savePromise)
+      await expect(popup.locator('p')).toHaveText('Manual')
+      expect(await popup.evaluate(() => window.opener === null)).toBe(true)
+      expect(methods).toEqual(direct ? ['GET'] : ['HEAD', 'GET'])
+    },
+  )
+}

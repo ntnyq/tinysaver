@@ -1,4 +1,4 @@
-import { DEFAULT_DOWNLOAD_OPTIONS } from '../constants'
+import { DEFAULT_DOWNLOAD_OPTIONS, DOWNLOAD_PHASE } from '../constants'
 import { FileDownloader } from '../downloader/file'
 import { reportDownloadError } from '../downloader/lifecycle'
 import { saveStreamWithFileSystemAccess } from '../fs/stream'
@@ -12,7 +12,10 @@ import { createBufferedBlob } from './buffer'
 import { resolveStreamSource, toReadableStream } from './source'
 
 /**
- * Omit callbacks already handled while reading the stream into a Blob.
+ * Prevents duplicate start and progress notifications during the Blob save.
+ *
+ * @param options - Settings used while consuming the stream.
+ * @returns A shallow copy without `onStart` and `onProgress`.
  */
 function withoutStreamCallbacks(options: DownloadOptions): DownloadOptions {
   const saveOptions = { ...options }
@@ -40,6 +43,7 @@ function handleStreamFailure(
 ) {
   const typedError = toError(cause)
 
+  // A locked stream can only be cancelled through its active reader.
   if (readableStream && !readableStream.locked) {
     readableStream.cancel(typedError).catch(() => null)
   }
@@ -109,7 +113,7 @@ export class StreamDownloader extends FileDownloader {
       streamOptions.mimeType = resolvedSource.mimeType
       readableStream = toReadableStream(resolvedSource.source)
       streamOptions.onStart?.()
-      streamOptions.onPhaseChange?.('downloading')
+      streamOptions.onPhaseChange?.(DOWNLOAD_PHASE.downloading)
 
       throwIfAborted(signal)
 
@@ -127,6 +131,7 @@ export class StreamDownloader extends FileDownloader {
           streamOptions,
         )
 
+        // saveAsync reports failures even if setup throws synchronously.
         delegatedSave = true
         await this.saveAsync(
           blob,
@@ -137,7 +142,7 @@ export class StreamDownloader extends FileDownloader {
         return
       }
 
-      streamOptions.onPhaseChange?.('completed')
+      streamOptions.onPhaseChange?.(DOWNLOAD_PHASE.completed)
     } catch (error) {
       throw handleStreamFailure(
         error,

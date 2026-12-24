@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, vi } from 'vitest'
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileDownloader } from '../../src/downloader/file'
 import { observeResult } from '../helpers/async'
 
@@ -84,5 +84,86 @@ describe('download links', () => {
     expect(revoke).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(5)
     expect(revoke).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('caller-provided URLs', () => {
+  beforeEach(() => {
+    vi.stubGlobal('MouseEvent', Event)
+  })
+
+  it.each(['/report.csv', `blob:${location.origin}/report`])(
+    'clicks %s before returning',
+    async url => {
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'dispatchEvent')
+        .mockReturnValue(true)
+      const revoke = vi.spyOn(URL, 'revokeObjectURL')
+      const saved = new FileDownloader().saveAsync(url, 'report.csv')
+
+      expect(click).toHaveBeenCalledTimes(1)
+      await saved
+      expect(revoke).not.toHaveBeenCalled()
+    },
+  )
+
+  it('waits for an explicit delay before clicking a same-origin URL', async () => {
+    vi.useFakeTimers()
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'dispatchEvent')
+      .mockReturnValue(true)
+    const saved = new FileDownloader().saveAsync('/report.csv', 'report.csv', {
+      clickDelay: 50,
+    })
+
+    await vi.advanceTimersByTimeAsync(49)
+    expect(click).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await saved
+    expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it('navigates synchronously even when skipHead is also enabled', async () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'dispatchEvent')
+      .mockReturnValue(true)
+    const probe = vi.spyOn(globalThis, 'fetch')
+    const get = vi.spyOn(XMLHttpRequest.prototype, 'send')
+    const phases: string[] = []
+    const saved = new FileDownloader().saveAsync(
+      'https://files.example/report',
+      'report',
+      {
+        navigateDirectly: true,
+        skipHead: true,
+        onPhaseChange: phase => phases.push(phase),
+      },
+    )
+
+    expect(click).toHaveBeenCalledTimes(1)
+    await saved
+    expect(phases).toStrictEqual(['completed'])
+    expect(probe).not.toHaveBeenCalled()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('cancels delayed direct navigation before dispatch', async () => {
+    const controller = new AbortController()
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'dispatchEvent')
+      .mockReturnValue(true)
+    const saved = new FileDownloader().saveAsync(
+      'https://files.example/report',
+      'report',
+      {
+        navigateDirectly: true,
+        clickDelay: 50,
+        signal: controller.signal,
+      },
+    )
+
+    controller.abort()
+    await expect(saved).rejects.toMatchObject({ name: 'AbortError' })
+    expect(click).not.toHaveBeenCalled()
   })
 })

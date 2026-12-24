@@ -56,6 +56,7 @@
     "test": "vitest",
     "test:browser": "run-s build test:browser:run",
     "test:browser:run": "playwright test",
+    "test:bundle": "pnpm build && tsdown tests/consumer.mjs --no-config --platform browser --minify --no-dts --out-dir temp/consumer",
     "typecheck": "run-p typecheck:lib typecheck:playground",
     "typecheck:lib": "tsc --noEmit",
     "typecheck:playground": "pnpm -C playground run typecheck"

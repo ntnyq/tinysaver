@@ -61,3 +61,22 @@ test('opens a Blob in a new tab when requested', async ({ page }) => {
 
   expect(popup.url()).toMatch(/^blob:/u)
 })
+
+test('downloads a caller-owned Blob URL revoked immediately after saveAs', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    document.querySelector('#save')?.addEventListener('click', () => {
+      const url = URL.createObjectURL(
+        new Blob(['hello'], { type: 'text/plain' }),
+      )
+
+      window.tinysaver.saveAs(url, 'hello.txt')
+      URL.revokeObjectURL(url)
+    })
+  })
+  const download = await clickAndDownload(page)
+
+  expect(download.suggestedFilename()).toBe('hello.txt')
+  expect(await download.failure()).toBeNull()
+})

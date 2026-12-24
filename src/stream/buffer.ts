@@ -8,7 +8,24 @@ import { consumeStream, type ResolvedStreamSource } from './source'
 const STREAM_BUFFER_BLOCK_BYTES = 64 * 1024
 
 /**
+ * Tracks the current block while combining stream chunks into a Blob.
+ */
+interface StreamBuffer {
+  /**
+   * Partially filled block, or `null` until the next allocation.
+   */
+  block: Uint8Array<ArrayBuffer> | null
+  /**
+   * Number of bytes written to the current block, reset when it fills.
+   */
+  offset: number
+}
+
+/**
  * Creates the same size error for oversized headers and observed byte counts.
+ *
+ * @param maxBufferBytes - Configured upper bound in bytes.
+ * @returns A RangeError identifying the exceeded limit.
  */
 function createBufferLimitError(maxBufferBytes: number): RangeError {
   return new RangeError(
@@ -47,7 +64,7 @@ export async function createBufferedBlob(
 
   const chunks: BlobPart[] = []
   let bufferedBytes = 0
-  const buffer: { block: Uint8Array<ArrayBuffer> | null; offset: number } = {
+  const buffer: StreamBuffer = {
     block: null,
     offset: 0,
   }
@@ -66,6 +83,8 @@ export async function createBufferedBlob(
       let chunkOffset = 0
 
       while (chunkOffset < chunk.byteLength) {
+        // Cap the last allocation at the remaining byte budget, even for limits
+        // smaller than one block.
         buffer.block ??= new Uint8Array(
           Math.min(STREAM_BUFFER_BLOCK_BYTES, maxBufferBytes - bufferedBytes),
         )
@@ -93,6 +112,7 @@ export async function createBufferedBlob(
   )
 
   if (buffer.block) {
+    // Exclude unused capacity so the final block adds no trailing zero bytes.
     chunks.push(buffer.block.subarray(0, buffer.offset))
   }
 

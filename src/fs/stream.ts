@@ -11,7 +11,10 @@ import { openFileDestination } from './access'
  * @param name - Suggested filename shown by the browser picker.
  * @param options - Download options controlling API preference and callbacks.
  * @param expectedBytes - Expected byte count used for progress reporting.
- * @returns Whether the File System Access workflow handled the stream.
+ * @returns A promise that resolves to `false` when the picker is disabled
+ * or unavailable, or `true` once the writer closes.
+ * It rejects on cancellation or a failure while opening, reading, writing,
+ * reporting progress, or closing the destination.
  */
 export async function saveStreamWithFileSystemAccess(
   stream: ReadableStream<Uint8Array>,
@@ -30,6 +33,7 @@ export async function saveStreamWithFileSystemAccess(
   try {
     throwIfAborted(options.signal)
 
+    // An empty Blob lets addBom produce just the prefix before the first read.
     const bom = addBom(new Blob([], { type: options.mimeType ?? '' }), options)
 
     if (bom.size > 0) {
@@ -45,6 +49,7 @@ export async function saveStreamWithFileSystemAccess(
     // Closing commits the file and cannot reliably be interrupted by abort().
     await writable.close()
   } catch (error) {
+    // Cleanup can remain pending, so propagate the stream failure immediately.
     writable.abort?.(error).catch(() => null)
 
     throw error

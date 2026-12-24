@@ -1,3 +1,4 @@
+import { DOWNLOAD_PHASE } from '../constants'
 import {
   createAbortError,
   throwIfAborted,
@@ -5,11 +6,16 @@ import {
   withTimeoutSignal,
 } from '../shared/abort'
 import type { DownloadOptions } from '../types'
-import { clickAfterDelay } from './dom'
+import { clickUrlAnchor } from './dom'
 import { reportDownloadError } from './lifecycle'
 
 /**
  * Saves a successful GET response within the existing download lifecycle.
+ *
+ * @param blob - Validated response body.
+ * @param name - Suggested filename for the Blob.
+ * @param options - Settings for the active download.
+ * @returns The pending save, or `undefined` for synchronous completion.
  */
 type SaveRemoteBlob = (
   blob: Blob,
@@ -25,10 +31,19 @@ type SaveRemoteBlob = (
 export interface RemoteDownloadDependencies {
   /**
    * Probe whether the browser can read the cross-origin response.
+   *
+   * @param url - Remote URL to probe.
+   * @param options - Request settings and cancellation signal.
+   * @returns Whether the browser can read the response.
    */
   checkCors: (url: string, options: DownloadOptions) => Promise<boolean>
   /**
    * Transfer the URL by GET, report progress, and save the resulting Blob.
+   *
+   * @param url - Remote URL to fetch.
+   * @param name - Suggested filename for the Blob.
+   * @param options - Request settings and download callbacks.
+   * @returns A promise that settles after transfer and saving.
    */
   downloadWithProgress: (
     url: string,
@@ -42,7 +57,9 @@ export interface RemoteDownloadDependencies {
  *
  * @param url - Remote URL to probe with a HEAD request.
  * @param options - Fetch, signal, and timeout-related download options.
- * @returns Whether the response is successful and explicitly CORS-enabled.
+ * @returns A promise that resolves to `true` for a successful CORS response,
+ * resolves to `false` for other responses or network failures, and rejects
+ * with an `AbortError` on cancellation.
  */
 export async function checkCors(
   url: string,
@@ -58,6 +75,8 @@ export async function checkCors(
 
     return response.ok && response.type === 'cors'
   } catch (error) {
+    // Returning false triggers navigation, so cancellation must reject even
+    // when the signal carries a custom abort reason.
     if (
       options.signal?.aborted === true ||
       (error instanceof Error && error.name === 'AbortError')
@@ -72,10 +91,12 @@ export async function checkCors(
 /**
  * Validates the completed request before handing its content to the saver.
  *
+ * @param request - Completed GET request with a Blob response type.
  * @returns The response Blob for a successful HTTP status (200–299).
  * @throws An error for a non-2xx status or missing Blob content.
  */
 function getResponseBlob(request: XMLHttpRequest): Blob {
+  // XHR also fires load for HTTP error responses.
   if (request.status < 200 || request.status >= 300) {
     throw new Error(`Failed to download: ${request.statusText}`)
   }
@@ -90,6 +111,8 @@ function getResponseBlob(request: XMLHttpRequest): Blob {
 /**
  * Configures a Blob GET with the caller's headers and credential preference.
  *
+ * @param url - Remote URL to fetch.
+ * @param options - Fetch headers and credentials to apply to the request.
  * @returns An unsent request so progress and abort handlers can be attached.
  */
 function createRequest(url: string, options: DownloadOptions) {
@@ -132,7 +155,13 @@ export function downloadWithProgress(
     }
 
     const request = createRequest(url, options)
+    /**
+     * Forwards cancellation from the effective signal to the GET request.
+     */
     const abortRequest = () => request.abort()
+    /**
+     * Releases the request timeout and detaches the abort listener.
+     */
     const cleanupRequest = () => {
       cleanup()
       signal?.removeEventListener('abort', abortRequest)
@@ -140,6 +169,11 @@ export function downloadWithProgress(
 
     signal?.addEventListener('abort', abortRequest, { once: true })
 
+    /**
+     * Reports transferred bytes and aborts if the observer throws.
+     *
+     * @param event - GET progress with an optional total byte count.
+     */
     function onProgress(event: ProgressEvent) {
       try {
         options.onProgress?.(
@@ -156,6 +190,9 @@ export function downloadWithProgress(
       }
     }
 
+    /**
+     * Validates the response and settles the transfer with the save result.
+     */
     function onLoad() {
       cleanupRequest()
 
@@ -202,6 +239,7 @@ export async function downloadRemoteUrl(
   const { signal, cleanup } = withTimeoutSignal(options)
   const requestOptions: DownloadOptions = {
     ...options,
+    // Reuse the outer deadline across the probe, GET, and delayed click.
     timeout: 0,
     ...(signal ? { signal } : {}),
   }
@@ -209,15 +247,22 @@ export async function downloadRemoteUrl(
   try {
     throwIfAborted(signal)
 
+    // Handle direct navigation before skipHead so it bypasses both requests.
+    if (requestOptions.navigateDirectly === true) {
+      await openRemoteUrl(url, requestOptions)
+
+      return
+    }
+
     let useGet = requestOptions.skipHead
 
     if (useGet !== true) {
-      requestOptions.onPhaseChange?.('probing')
+      requestOptions.onPhaseChange?.(DOWNLOAD_PHASE.probing)
       useGet = await dependencies.checkCors(url, requestOptions)
     }
 
     if (useGet) {
-      requestOptions.onPhaseChange?.('downloading')
+      requestOptions.onPhaseChange?.(DOWNLOAD_PHASE.downloading)
       await dependencies.downloadWithProgress(url, name, requestOptions)
     } else {
       await openRemoteUrl(url, requestOptions)
@@ -230,7 +275,14 @@ export async function downloadRemoteUrl(
 }
 
 /**
- * Opens the URL in a new tab when the CORS probe fails.
+ * Opens the URL in a new tab on request or after a failed CORS probe.
+ * With `disableClick` enabled, completion callbacks still run without navigation.
+ *
+ * @param url - Remote URL to open.
+ * @param requestOptions - Click settings, abort signal, and lifecycle callbacks.
+ * @returns A promise that resolves after the completion callbacks run, without
+ * waiting for the page to load. It rejects if the click is aborted or fails,
+ * or if a callback throws.
  */
 async function openRemoteUrl(url: string, requestOptions: DownloadOptions) {
   const anchor = document.createElement('a')
@@ -240,9 +292,9 @@ async function openRemoteUrl(url: string, requestOptions: DownloadOptions) {
   anchor.rel = 'noopener'
 
   if (requestOptions.disableClick !== true) {
-    await clickAfterDelay(anchor, requestOptions)
+    await clickUrlAnchor(anchor, requestOptions)
   }
 
-  requestOptions.onPhaseChange?.('completed')
+  requestOptions.onPhaseChange?.(DOWNLOAD_PHASE.completed)
   requestOptions.onComplete?.()
 }

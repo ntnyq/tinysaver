@@ -31,6 +31,7 @@ export function createAbortError(): Error {
  * Stops a transport at a cancellation boundary using the shared AbortError.
  *
  * @param signal - Effective signal for the active operation.
+ * @throws An `AbortError` if the signal is already aborted.
  */
 export function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted === true) {
@@ -57,12 +58,16 @@ export function waitWithSignal<Value>(
   }
 
   return new Promise<Value>((resolve, reject) => {
+    /**
+     * Rejects the wait while leaving the underlying operation running.
+     */
     const abort = () => {
       signal.removeEventListener('abort', abort)
       reject(createAbortError())
     }
 
     signal.addEventListener('abort', abort, { once: true })
+    // Observe late rejections even if the signal has already aborted the wait.
     promise.then(
       value => {
         signal.removeEventListener('abort', abort)
@@ -75,6 +80,7 @@ export function waitWithSignal<Value>(
       },
     )
 
+    // An already aborted signal will never replay its abort event.
     if (signal.aborted) {
       abort()
     }
@@ -92,6 +98,8 @@ export function toError(error: unknown): Error {
     return error
   }
 
+  // Errors from other windows can fail instanceof. Preserve their names so
+  // AbortError still maps to the aborted phase.
   if (typeof error === 'object' && error !== null && 'message' in error) {
     const normalizedError = new Error(String(error.message))
 
@@ -126,6 +134,9 @@ export function withTimeoutSignal(
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeout)
   const sourceSignal = options.signal
+  /**
+   * Propagates caller cancellation to the timeout controller.
+   */
   const relayAbort = () => controller.abort()
 
   if (sourceSignal?.aborted === true) {
@@ -136,6 +147,9 @@ export function withTimeoutSignal(
 
   return {
     signal: controller.signal,
+    /**
+     * Clears the timer and stops forwarding caller cancellation.
+     */
     cleanup() {
       clearTimeout(timeoutId)
       sourceSignal?.removeEventListener('abort', relayAbort)

@@ -1,16 +1,13 @@
+import type { ValueOf } from '@ntnyq/utils'
+import type { DOWNLOAD_PHASE } from './constants'
+
 /**
  * Lifecycle phase reported while a download is in progress.
  *
- * Use {@link DownloadOptions.onPhaseChange} to observe phase changes.
- * The `completed` phase follows {@link DownloadOptions.onComplete} semantics.
+ * {@link DownloadOptions.onPhaseChange} reports the phases used by the
+ * selected download path.
  */
-export type DownloadPhase =
-  | 'probing'
-  | 'downloading'
-  | 'saving'
-  | 'completed'
-  | 'error'
-  | 'aborted'
+export type DownloadPhase = ValueOf<typeof DOWNLOAD_PHASE>
 
 /**
  * Download behavior and lifecycle callbacks.
@@ -24,6 +21,8 @@ export interface DownloadOptions {
   autoBom?: boolean
   /**
    * Delay in milliseconds before dispatching the anchor click.
+   * At zero, direct URL clicks run synchronously. Internally created Blob
+   * URLs still use a timer.
    *
    * @default 0
    */
@@ -67,7 +66,8 @@ export interface DownloadOptions {
    * Called when the workflow or a lifecycle observer fails.
    * Exceptions from error observers are ignored to preserve the original error.
    * Promise-based saves do not call this for `onComplete` exceptions.
-   * @param error - Caught error
+   *
+   * @param error - Workflow or observer failure normalized to an Error.
    */
   onError?: (error: Error) => void
   /**
@@ -77,8 +77,8 @@ export interface DownloadOptions {
    * `Content-Encoding` is not exposed, because reads count decoded bytes.
    * Exceptions stop the active workflow and are reported through `onError`.
    *
-   * @param loaded - loaded bytes
-   * @param total - total bytes, or `0` when the source size is unknown
+   * @param loaded - Cumulative bytes transferred or read from the stream.
+   * @param total - Expected bytes, or `0` when the source size is unknown.
    */
   onProgress?: (loaded: number, total: number) => void
   /**
@@ -93,6 +93,14 @@ export interface DownloadOptions {
    * interrupts saving; the workflow waits for the actual commit result.
    */
   signal?: AbortSignal
+  /**
+   * Open cross-origin URLs in a new tab without a CORS probe or XHR.
+   * Takes precedence over `skipHead`. The browser controls the filename,
+   * credentials and response handling. No custom headers or byte progress.
+   *
+   * @default false
+   */
+  navigateDirectly?: boolean
   /**
    * Skip the HEAD probe and download cross-origin URLs directly with GET.
    * GET must support CORS. Failures are reported without opening a new tab.
@@ -130,6 +138,7 @@ export interface DownloadOptions {
    * The `completed` phase follows {@link DownloadOptions.onComplete} semantics.
    * Exceptions stop the active workflow and are reported through `onError`.
    * An exception during `completed` cannot undo the completed save.
+   *
    * @param phase - Current phase of the download workflow.
    */
   onPhaseChange?: (phase: DownloadPhase) => void
@@ -158,7 +167,8 @@ export type SaveTextOptions = Omit<DownloadOptions, 'autoBom'> & {
 export type SaveJSONOptions = DownloadOptions & {
   /**
    * Indentation width or string passed to `JSON.stringify`.
-   * Omit for compact JSON.
+   *
+   * @default No indentation (compact JSON).
    */
   space?: string | number
 }
@@ -207,7 +217,9 @@ export type SaveStreamOptions = DownloadOptions & {
 /**
  * Content sources supported by the stream-saving API.
  *
- * Responses contribute their body, content length, and content type metadata.
+ * A Response must have a readable body. Its headers supply the MIME type
+ * and, when reliable, the expected byte count. Streams and async iterables
+ * supply byte chunks with an unknown total size.
  */
 export type DownloadStreamSource =
   | ReadableStream<Uint8Array>

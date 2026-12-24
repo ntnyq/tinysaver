@@ -7,7 +7,10 @@ import { afterEach, vi } from 'vitest'
 Object.assign(globalThis, { Blob, File, URL })
 
 afterEach(() => {
-  delete window.showSaveFilePicker
+  if (typeof window !== 'undefined') {
+    delete window.showSaveFilePicker
+  }
+
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()

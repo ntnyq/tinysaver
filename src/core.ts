@@ -19,6 +19,7 @@ export const downloader: FileDownloader = new FileDownloader()
  * @param blob - Blob object or URL string to save.
  * @param filename - Suggested name for the downloaded file.
  * @param options - Download lifecycle and browser behavior options.
+ * @throws If the browser DOM is unavailable or save setup fails.
  *
  * @example
  *
@@ -73,6 +74,7 @@ export function saveAsAsync(
  * @param text - Text content to save.
  * @param filename - Suggested name for the downloaded file.
  * @param options - Text MIME type and download behavior options.
+ * @throws If the browser DOM is unavailable or save setup fails.
  *
  * @example
  *
@@ -96,6 +98,7 @@ export function saveText(
  * @param data - Value passed to `JSON.stringify`.
  * @param filename - Suggested name for the downloaded file.
  * @param options - JSON formatting and download behavior options.
+ * @throws If serialization fails or produces no JSON string.
  *
  * @example
  *
@@ -119,6 +122,7 @@ export function saveJSON(
  * @param canvas - Canvas containing the image to save.
  * @param filename - Suggested name for the downloaded file.
  * @param options - Image conversion and download behavior options.
+ * @throws If the canvas throws synchronously during conversion.
  *
  * @example
  *

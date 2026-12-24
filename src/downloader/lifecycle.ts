@@ -1,3 +1,4 @@
+import { DOWNLOAD_PHASE } from '../constants'
 import { toError } from '../shared/abort'
 import type { DownloadOptions } from '../types'
 
@@ -18,7 +19,9 @@ export function reportDownloadError(
 
   try {
     options.onPhaseChange?.(
-      typedError.name === 'AbortError' ? 'aborted' : 'error',
+      typedError.name === 'AbortError'
+        ? DOWNLOAD_PHASE.aborted
+        : DOWNLOAD_PHASE.error,
     )
   } catch {
     // Failure notifications are best-effort; preserve the original error.
