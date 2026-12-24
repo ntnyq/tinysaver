@@ -8,6 +8,9 @@ import type { DownloadOptions } from '../types'
 import { clickAfterDelay } from './dom'
 import { reportDownloadError } from './lifecycle'
 
+/**
+ * Saves a successful GET response within the existing download lifecycle.
+ */
 type SaveRemoteBlob = (
   blob: Blob,
   name: string,
@@ -20,7 +23,13 @@ type SaveRemoteBlob = (
  * Keeping these operations injectable lets the downloader coordinate callbacks.
  */
 export interface RemoteDownloadDependencies {
+  /**
+   * Probe whether the browser can read the cross-origin response.
+   */
   checkCors: (url: string, options: DownloadOptions) => Promise<boolean>
+  /**
+   * Transfer the URL by GET, report progress, and save the resulting Blob.
+   */
   downloadWithProgress: (
     url: string,
     name: string,
@@ -60,6 +69,12 @@ export async function checkCors(
   }
 }
 
+/**
+ * Validates the completed request before handing its content to the saver.
+ *
+ * @returns The response Blob for a successful HTTP status (200–299).
+ * @throws An error for a non-2xx status or missing Blob content.
+ */
 function getResponseBlob(request: XMLHttpRequest): Blob {
   if (request.status < 200 || request.status >= 300) {
     throw new Error(`Failed to download: ${request.statusText}`)
@@ -72,6 +87,11 @@ function getResponseBlob(request: XMLHttpRequest): Blob {
   return request.response
 }
 
+/**
+ * Configures a Blob GET with the caller's headers and credential preference.
+ *
+ * @returns An unsent request so progress and abort handlers can be attached.
+ */
 function createRequest(url: string, options: DownloadOptions) {
   const headers = new Headers(options.fetchOptions?.headers)
   const request = new XMLHttpRequest()
@@ -209,6 +229,9 @@ export async function downloadRemoteUrl(
   }
 }
 
+/**
+ * Opens the URL in a new tab when the CORS probe fails.
+ */
 async function openRemoteUrl(url: string, requestOptions: DownloadOptions) {
   const anchor = document.createElement('a')
 

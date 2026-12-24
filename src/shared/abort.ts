@@ -1,7 +1,16 @@
 import type { DownloadOptions } from '../types'
 
+/**
+ * Cancellation state shared across the stages of a single download.
+ */
 interface TimeoutSignal {
+  /**
+   * Clear the timeout and detach the listener from the caller's signal.
+   */
   cleanup: () => void
+  /**
+   * Signal observed by each stage, or `undefined` without a signal or timeout.
+   */
   signal: AbortSignal | undefined
 }
 

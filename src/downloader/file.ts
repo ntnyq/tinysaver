@@ -30,8 +30,14 @@ import {
  * useful for dependency injection, spying, or lifecycle isolation.
  */
 export class FileDownloader {
+  /**
+   * Baseline options merged with per-call overrides.
+   */
   private readonly defaultOptions = DEFAULT_DOWNLOAD_OPTIONS
 
+  /**
+   * Uses an anchor because the GET may outlast user activation.
+   */
   private downloadWithProgress(
     url: string,
     name: string,
@@ -47,6 +53,9 @@ export class FileDownloader {
     )
   }
 
+  /**
+   * Connects the CORS probe and progress-aware GET to the remote URL workflow.
+   */
   private handleRemoteUrl(url: string, name: string, options: DownloadOptions) {
     return downloadRemoteUrl(url, name, options, {
       checkCors: checkRemoteCors,
@@ -54,6 +63,15 @@ export class FileDownloader {
     })
   }
 
+  /**
+   * Selects a save path for local content, URLs, and completed transfers.
+   *
+   * @param blob - Source URL or file content.
+   * @param name - Requested filename, or an empty string for automatic naming.
+   * @param options - Merged download settings.
+   * @param emitStart - False when the remote transfer already emitted onStart.
+   * @returns The pending save, or `undefined` for synchronous completion.
+   */
   private saveBlob(
     blob: string | Blob,
     name: string,
@@ -94,6 +112,16 @@ export class FileDownloader {
    * @param blob - Blob object or URL string to save.
    * @param name - Suggested filename for the download.
    * @param options - Download lifecycle and browser behavior options.
+   *
+   * @example
+   *
+   * ```typescript
+   * import { FileDownloader } from 'tinysaver'
+   *
+   * const downloader = new FileDownloader()
+   * const file = new File(['hello'], 'note.txt')
+   * downloader.save(file) // Uses the file name "note.txt".
+   * ```
    */
   public save(
     blob: string | Blob,
@@ -117,6 +145,17 @@ export class FileDownloader {
    * @param text - Text content to save.
    * @param filename - Suggested filename for the download.
    * @param options - Text MIME type and download behavior options.
+   *
+   * @example
+   *
+   * ```typescript
+   * import { FileDownloader } from 'tinysaver'
+   *
+   * const downloader = new FileDownloader()
+   * downloader.saveText('id,name', 'users.csv', {
+   *   mimeType: 'text/csv;charset=utf-8',
+   * }) // Saves a CSV file with a UTF-8 BOM.
+   * ```
    */
   public saveText(text: string, filename: string, options?: SaveTextOptions) {
     const mimeType = (options?.mimeType ?? '') || DEFAULT_TEXT_MIME
@@ -131,6 +170,15 @@ export class FileDownloader {
    * @param data - Value passed to `JSON.stringify`.
    * @param filename - Suggested filename for the download.
    * @param options - JSON formatting and download behavior options.
+   *
+   * @example
+   *
+   * ```typescript
+   * import { FileDownloader } from 'tinysaver'
+   *
+   * const downloader = new FileDownloader()
+   * downloader.saveJSON({ id: 1 }, 'user.json') // Saves compact JSON.
+   * ```
    */
   public saveJSON(data: unknown, filename: string, options?: SaveJSONOptions) {
     let text: string
@@ -158,6 +206,19 @@ export class FileDownloader {
    * @param canvas - Canvas containing the image to save.
    * @param filename - Suggested filename for the download.
    * @param options - Image conversion and download behavior options.
+   *
+   * @example
+   *
+   * ```typescript
+   * import { FileDownloader } from 'tinysaver'
+   *
+   * const downloader = new FileDownloader()
+   * const canvas = document.createElement('canvas')
+   * downloader.saveCanvas(canvas, 'image.jpg', {
+   *   type: 'image/jpeg',
+   *   quality: 0.8,
+   * }) // Exports a JPEG image.
+   * ```
    */
   public saveCanvas(
     canvas: HTMLCanvasElement,
@@ -208,6 +269,16 @@ export class FileDownloader {
    * @param name - Suggested filename for the download.
    * @param options - Download lifecycle and browser behavior options.
    * @returns A promise that rejects when saving fails or is aborted.
+   *
+   * @example
+   *
+   * ```typescript
+   * import { FileDownloader } from 'tinysaver'
+   *
+   * const downloader = new FileDownloader()
+   * await downloader.saveAsync(new Blob(['hello']), 'note.txt')
+   * console.log('Download click dispatched')
+   * ```
    */
   public saveAsync(
     blob: string | Blob,

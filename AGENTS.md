@@ -35,6 +35,9 @@ mechanical formatting. Use `camelCase` for functions and variables,
 names such as `downloader.ts`. Preserve ESM conventions and explicit public
 exports. Avoid widening the supported browser targets without discussion.
 
+Whenever you add or update files under `src/`, use the `add-comments` skill
+to review and update comments for the affected code.
+
 ## Testing Guidelines
 
 Vitest runs in jsdom. Add focused tests beside related coverage using the

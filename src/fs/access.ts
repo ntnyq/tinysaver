@@ -5,8 +5,17 @@ import type { DownloadOptions } from '../types'
  * File writer operations used by the Blob and stream download transports.
  */
 export interface FileSystemWritable {
+  /**
+   * Discard pending changes after cancellation or a failed write.
+   */
   abort?: (reason?: unknown) => Promise<void>
+  /**
+   * Commit the written data and release the destination.
+   */
   close: () => Promise<void>
+  /**
+   * Write a Blob or stream chunk before accepting the next write.
+   */
   write: (data: Blob | BufferSource | string) => Promise<void>
 }
 
@@ -17,18 +26,37 @@ export interface FileSystemWritable {
  * @returns A promise for a file handle, or a rejection if selection fails.
  */
 export type SaveFilePicker = (options?: {
+  /**
+   * Initial filename shown in the save dialog.
+   */
   suggestedName?: string
+  /**
+   * File filters mapping MIME types to accepted filename extensions.
+   */
   types?: Array<{ description?: string; accept: Record<string, string[]> }>
 }) => Promise<{
+  /**
+   * Open the selected file for writing.
+   */
   createWritable: () => Promise<FileSystemWritable>
 }>
 
+/**
+ * Window shape used to detect optional file picker support.
+ */
 type FileSystemAccessWindow = Omit<Window, 'showSaveFilePicker'> & {
+  /**
+   * Open the browser's save dialog when the API is available.
+   */
   showSaveFilePicker?: SaveFilePicker
 }
 
 /**
- * Returns null synchronously when the caller should use browser downloads.
+ * Opens the picker while user activation is still available.
+ *
+ * @param name - Suggested filename shown in the save dialog.
+ * @param options - Picker preference, cancellation signal, and phase observer.
+ * @returns A writer promise, or `null` if the picker is disabled or missing.
  */
 export function openFileDestination(
   name: string,

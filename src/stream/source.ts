@@ -9,7 +9,13 @@ import type {
   SaveStreamOptions,
 } from '../types'
 
+/**
+ * Fallback MIME type for streams without a declared content type.
+ */
 const DEFAULT_BINARY_MIME = 'application/octet-stream'
+/**
+ * Milliseconds of continuous stream processing before yielding to the browser.
+ */
 const STREAM_TASK_BUDGET_MS = 8
 
 /**
@@ -18,11 +24,25 @@ const STREAM_TASK_BUDGET_MS = 8
  * Response headers contribute expected length and MIME type when available.
  */
 export interface ResolvedStreamSource {
+  /**
+   * Expected decoded bytes for progress and buffer checks, or 0 if unknown.
+   */
   expectedBytes: number
+  /**
+   * Effective MIME type for BOM handling and buffered Blob creation.
+   */
   mimeType: string
+  /**
+   * Byte source remaining after extracting any response metadata.
+   */
   source: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>
 }
 
+/**
+ * Reads the response length only when it describes the bytes Fetch exposes.
+ *
+ * @returns A positive safe byte count, or 0 when the length is unreliable.
+ */
 function getExpectedBytes(response: Response): number {
   const contentEncoding = response.headers.get('content-encoding')
 

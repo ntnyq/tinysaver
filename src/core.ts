@@ -19,6 +19,15 @@ export const downloader: FileDownloader = new FileDownloader()
  * @param blob - Blob object or URL string to save.
  * @param filename - Suggested name for the downloaded file.
  * @param options - Download lifecycle and browser behavior options.
+ *
+ * @example
+ *
+ * ```typescript
+ * import { saveAs } from 'tinysaver'
+ *
+ * const file = new File(['hello'], 'note.txt')
+ * saveAs(file) // Uses the file name "note.txt".
+ * ```
  */
 export function saveAs(
   blob: string | Blob,
@@ -40,6 +49,15 @@ export function saveAs(
  * @param filename - Suggested name for the downloaded file.
  * @param options - Download lifecycle and browser behavior options.
  * @returns A promise that rejects when saving fails or is aborted.
+ *
+ * @example
+ *
+ * ```typescript
+ * import { saveAsAsync } from 'tinysaver'
+ *
+ * await saveAsAsync(new Blob(['hello']), 'note.txt')
+ * console.log('Download click dispatched')
+ * ```
  */
 export function saveAsAsync(
   blob: string | Blob,
@@ -55,6 +73,14 @@ export function saveAsAsync(
  * @param text - Text content to save.
  * @param filename - Suggested name for the downloaded file.
  * @param options - Text MIME type and download behavior options.
+ *
+ * @example
+ *
+ * ```typescript
+ * import { saveText } from 'tinysaver'
+ *
+ * saveText('Hello', 'note.txt') // Saves UTF-8 text with a BOM.
+ * ```
  */
 export function saveText(
   text: string,
@@ -70,6 +96,14 @@ export function saveText(
  * @param data - Value passed to `JSON.stringify`.
  * @param filename - Suggested name for the downloaded file.
  * @param options - JSON formatting and download behavior options.
+ *
+ * @example
+ *
+ * ```typescript
+ * import { saveJSON } from 'tinysaver'
+ *
+ * saveJSON({ id: 1 }, 'user.json', { space: 2 }) // Indents by two spaces.
+ * ```
  */
 export function saveJSON(
   data: unknown,
@@ -85,6 +119,16 @@ export function saveJSON(
  * @param canvas - Canvas containing the image to save.
  * @param filename - Suggested name for the downloaded file.
  * @param options - Image conversion and download behavior options.
+ *
+ * @example
+ *
+ * ```typescript
+ * import { saveCanvas } from 'tinysaver'
+ *
+ * const canvas = document.createElement('canvas')
+ * canvas.getContext('2d')?.fillRect(0, 0, 20, 20)
+ * saveCanvas(canvas, 'square.png') // Exports the drawing as PNG.
+ * ```
  */
 export function saveCanvas(
   canvas: HTMLCanvasElement,

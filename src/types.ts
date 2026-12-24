@@ -13,23 +13,23 @@ export type DownloadPhase =
   | 'aborted'
 
 /**
- * Extended options for file downloading
+ * Download behavior and lifecycle callbacks.
  */
 export interface DownloadOptions {
   /**
-   * Whether to add UTF-8 BOM (Byte Order Mark) for text files
+   * Prepend a byte order mark to text or XML with a UTF-8 charset.
    *
    * @default false
    */
   autoBom?: boolean
   /**
-   * Custom click delay (in milliseconds)
+   * Delay in milliseconds before dispatching the anchor click.
    *
    * @default 0
    */
   clickDelay?: number
   /**
-   * Whether to disable click simulation(useful for testing)
+   * Skip the synthetic anchor click, for example during tests.
    *
    * @default false
    */
@@ -110,15 +110,19 @@ export interface DownloadOptions {
   /**
    * Abort remote URL and stream workflows after this timeout (milliseconds),
    * including stream target creation, writes, and delayed anchor clicks.
-   * `0` or `undefined` disables timeout.
+   * Nonpositive values disable the timeout.
    * Does not apply to direct Blob, text, JSON, or canvas saves; use `signal`.
    * A File System Access commit already in progress is allowed to settle.
+   *
+   * @default 0
    */
   timeout?: number
   /**
    * Prefer File System Access API for Blob and stream sources when available.
    * URL sources use the browser download transport because file pickers require
    * transient user activation before asynchronous network work.
+   *
+   * @default false
    */
   preferFileSystemAccess?: boolean
   /**
@@ -137,6 +141,12 @@ export interface DownloadOptions {
  * The UTF-8 BOM behavior is managed by the text-saving API.
  */
 export type SaveTextOptions = Omit<DownloadOptions, 'autoBom'> & {
+  /**
+   * MIME type of the text Blob. Include `charset=utf-8` to enable BOM
+   * insertion for text and XML types.
+   *
+   * @default 'text/plain;charset=utf-8'
+   */
   mimeType?: string
 }
 
@@ -146,6 +156,10 @@ export type SaveTextOptions = Omit<DownloadOptions, 'autoBom'> & {
  * The `space` option is forwarded to `JSON.stringify`.
  */
 export type SaveJSONOptions = DownloadOptions & {
+  /**
+   * Indentation width or string passed to `JSON.stringify`.
+   * Omit for compact JSON.
+   */
   space?: string | number
 }
 
@@ -155,7 +169,17 @@ export type SaveJSONOptions = DownloadOptions & {
  * The image `type` and `quality` values are forwarded to `canvas.toBlob`.
  */
 export type SaveCanvasOptions = DownloadOptions & {
+  /**
+   * Encoder quality from 0 to 1 for formats such as JPEG and WebP.
+   *
+   * @default 0.92
+   */
   quality?: number
+  /**
+   * Image MIME type requested from the canvas encoder.
+   *
+   * @default 'image/png'
+   */
   type?: string
 }
 
@@ -166,11 +190,17 @@ export type SaveCanvasOptions = DownloadOptions & {
  */
 export type SaveStreamOptions = DownloadOptions & {
   /**
-   * Maximum bytes buffered when File System Access is unavailable.
+   * Maximum source bytes buffered for a Blob. Must be a positive safe
+   * integer. Direct File System Access writes bypass this limit.
    *
    * @default 268_435_456
    */
   maxBufferBytes?: number
+  /**
+   * Overrides the response MIME type for BOM handling and Blob creation.
+   *
+   * @default The response's `Content-Type` or `application/octet-stream`.
+   */
   mimeType?: string
 }
 

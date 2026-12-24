@@ -3,6 +3,9 @@ import { DEFAULT_DOWNLOAD_OPTIONS } from '../constants'
 import { createAbortError, throwIfAborted } from '../shared/abort'
 import type { DownloadOptions } from '../types'
 
+/**
+ * Dispatches a bubbling, cancelable click on the download element.
+ */
 function clickElement(element: HTMLElement) {
   const event = new MouseEvent('click', {
     view: window,
@@ -61,12 +64,20 @@ export function clickAfterDelay(
     })
 }
 
+/**
+ * Handles cross-origin URLs that require a CORS check or navigation.
+ */
 type RemoteUrlDownload = (
   url: string,
   name: string,
   options: DownloadOptions,
 ) => Promise<void>
 
+/**
+ * Creates an anchor for navigation or a named download.
+ *
+ * @returns An anchor without an href, ready for a URL or Blob object URL.
+ */
 function createDownloadAnchor(
   name: string,
   options: DownloadOptions,
@@ -84,6 +95,9 @@ function createDownloadAnchor(
   return anchor
 }
 
+/**
+ * Runs the completion callback only after the delayed click succeeds.
+ */
 function scheduleAnchorClick(
   anchor: HTMLAnchorElement,
   options: DownloadOptions,
@@ -140,6 +154,11 @@ export function saveWithDownloadAttribute(
   return saveObjectUrl(anchor, objectUrl, options)
 }
 
+/**
+ * Schedules object URL cleanup even if the click fails or is cancelled.
+ *
+ * @returns The click promise, or `undefined` when clicks are disabled.
+ */
 function saveObjectUrl(
   anchor: HTMLAnchorElement,
   objectUrl: string,

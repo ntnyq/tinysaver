@@ -2,14 +2,29 @@ import { DEFAULT_STREAM_MAX_BUFFER_BYTES } from '../constants'
 import type { SaveStreamOptions } from '../types'
 import { consumeStream, type ResolvedStreamSource } from './source'
 
+/**
+ * Maximum size of each block used to combine small chunks (64 KiB).
+ */
 const STREAM_BUFFER_BLOCK_BYTES = 64 * 1024
 
+/**
+ * Creates the same size error for oversized headers and observed byte counts.
+ */
 function createBufferLimitError(maxBufferBytes: number): RangeError {
   return new RangeError(
     `Stream exceeds maximum buffered size of ${maxBufferBytes} bytes`,
   )
 }
 
+/**
+ * Buffers a stream for browsers or callers using the anchor download path.
+ *
+ * @param readableStream - Byte stream to consume.
+ * @param resolvedSource - MIME type and expected size from the source.
+ * @param downloadOptions - Buffer limit, cancellation, and progress settings.
+ * @returns A Blob containing the bytes read from the stream.
+ * @throws A TypeError for an invalid limit or a RangeError if it is exceeded.
+ */
 export async function createBufferedBlob(
   readableStream: ReadableStream<Uint8Array>,
   resolvedSource: ResolvedStreamSource,
@@ -42,6 +57,7 @@ export async function createBufferedBlob(
     downloadOptions,
     resolvedSource.expectedBytes,
     chunk => {
+      // The declared length may be missing or smaller than the actual body.
       if (bufferedBytes + chunk.byteLength > maxBufferBytes) {
         throw createBufferLimitError(maxBufferBytes)
       }

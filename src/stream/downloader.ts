@@ -11,6 +11,9 @@ import type {
 import { createBufferedBlob } from './buffer'
 import { resolveStreamSource, toReadableStream } from './source'
 
+/**
+ * Omit callbacks already handled while reading the stream into a Blob.
+ */
 function withoutStreamCallbacks(options: DownloadOptions): DownloadOptions {
   const saveOptions = { ...options }
 
@@ -20,6 +23,15 @@ function withoutStreamCallbacks(options: DownloadOptions): DownloadOptions {
   return saveOptions
 }
 
+/**
+ * Cancels an unlocked source and reports failures once.
+ *
+ * @param cause - Failure to propagate to the caller.
+ * @param readableStream - Source, if stream creation succeeded.
+ * @param streamOptions - Observers for the stream workflow.
+ * @param delegatedSave - Whether saveAsync already handles error reporting.
+ * @returns The normalized failure used to reject the stream save.
+ */
 function handleStreamFailure(
   cause: unknown,
   readableStream: ReadableStream<Uint8Array> | undefined,
@@ -55,6 +67,18 @@ export class StreamDownloader extends FileDownloader {
    * @param filename - Suggested filename for the download.
    * @param options - Stream MIME type and download behavior options.
    * @returns A promise that resolves when the save workflow completes.
+   *
+   * @example
+   *
+   * ```typescript
+   * import { StreamDownloader } from 'tinysaver/stream'
+   *
+   * const downloader = new StreamDownloader()
+   * const source = new Blob(['hello']).stream()
+   * await downloader.saveStream(source, 'note.txt', {
+   *   preferFileSystemAccess: true,
+   * }) // Writes directly when the picker is available.
+   * ```
    */
   public async saveStream(
     source: DownloadStreamSource,
@@ -68,6 +92,7 @@ export class StreamDownloader extends FileDownloader {
     const { signal, cleanup } = withTimeoutSignal(mergedOptions)
     const streamOptions: SaveStreamOptions = {
       ...mergedOptions,
+      // The same deadline covers reading the stream and saving the Blob.
       timeout: 0,
       ...(signal ? { signal } : {}),
     }
@@ -129,6 +154,9 @@ export class StreamDownloader extends FileDownloader {
   }
 }
 
+/**
+ * Shared instance used by the stream entry point.
+ */
 const streamDownloader = new StreamDownloader()
 
 /**
@@ -143,6 +171,17 @@ const streamDownloader = new StreamDownloader()
  * @param filename - Suggested filename for the download.
  * @param options - Stream MIME type and download behavior options.
  * @returns A promise that resolves when the save workflow completes.
+ *
+ * @example
+ *
+ * ```typescript
+ * import { saveStream } from 'tinysaver/stream'
+ *
+ * const response = new Response('id,name', {
+ *   headers: { 'Content-Type': 'text/csv;charset=utf-8' },
+ * })
+ * await saveStream(response, 'users.csv') // Saves the response body.
+ * ```
  */
 export function saveStream(
   source: DownloadStreamSource,

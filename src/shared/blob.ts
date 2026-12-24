@@ -2,6 +2,9 @@ import { isString } from '@ntnyq/utils'
 import { DEFAULT_FILENAME } from '../constants'
 import type { DownloadOptions } from '../types'
 
+/**
+ * Matches text and XML media types that explicitly declare UTF-8.
+ */
 const UTF8_TEXT_MIME_PATTERN =
   /^\s*(?:text\/\S*|application\/xml|[^\s/]*\/\S*\+xml)\s*;.*charset\s*=\s*utf-8/iu
 
@@ -17,6 +20,7 @@ export function addBom(blob: Blob, options: DownloadOptions): Blob {
     return blob
   }
 
+  // The Blob constructor encodes U+FEFF as the UTF-8 BOM (EF BB BF).
   return new Blob([String.fromCodePoint(0xfeff), blob], { type: blob.type })
 }
 
