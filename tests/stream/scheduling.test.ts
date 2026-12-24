@@ -1,19 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StreamDownloader } from '../src/stream'
+import { describe, expect, it, vi } from 'vitest'
+import { StreamDownloader } from '../../src/stream'
+import { createWriter, mockSaveFilePicker } from '../helpers/fs'
 
 function createReadySource(sourceKind: string, cancel: () => void) {
   const chunkCount = 200_000
   let produced = 0
+
   async function* generate(): AsyncGenerator<Uint8Array> {
     try {
       while (produced < chunkCount) {
         produced += 1
-        yield new Uint8Array(0)
+        yield Promise.resolve(new Uint8Array(0))
       }
     } finally {
       cancel()
     }
   }
+
   const source =
     sourceKind === 'iterator'
       ? generate()
@@ -21,32 +24,42 @@ function createReadySource(sourceKind: string, cancel: () => void) {
           pull(controller) {
             if (produced === chunkCount) {
               controller.close()
+
               return
             }
+
             produced += 1
             controller.enqueue(new Uint8Array(0))
           },
           cancel,
         })
-  return { source, chunkCount, getProduced: () => produced }
+
+  return {
+    source,
+    chunkCount,
+    getProduced: () => produced,
+  }
 }
 
 function createCancellation(cancellation: string, controller: AbortController) {
   if (cancellation === 'timeout') {
-    return { timeout: 1, cleanup: () => null }
+    return {
+      timeout: 1,
+      cleanup: () => null,
+    }
   }
+
   const timer = setTimeout(() => controller.abort(), 0)
-  return { timeout: 0, cleanup: () => clearTimeout(timer) }
+
+  return {
+    timeout: 0,
+    cleanup: () => clearTimeout(timer),
+  }
 }
 
 describe.each([false, true])(
   'stream scheduling with File System Access=%s',
   preferFileSystemAccess => {
-    afterEach(() => {
-      delete window.showSaveFilePicker
-      vi.restoreAllMocks()
-    })
-
     it.each([
       { sourceKind: 'stream', cancellation: 'abort' },
       { sourceKind: 'stream', cancellation: 'timeout' },
@@ -55,21 +68,13 @@ describe.each([false, true])(
     ])(
       'allows $cancellation while consuming a continuously ready $sourceKind',
       async ({ sourceKind, cancellation }) => {
-        const cancel = vi.fn()
-        const onError = vi.fn()
-        const onComplete = vi.fn()
-        const close = vi.fn().mockResolvedValue(undefined)
-        const abort = vi.fn().mockResolvedValue(undefined)
-        Object.defineProperty(window, 'showSaveFilePicker', {
-          configurable: true,
-          value: async () => ({
-            createWritable: async () => ({
-              abort,
-              close,
-              write: async () => {},
-            }),
-          }),
-        })
+        const cancel = vi.fn<(reason?: unknown) => void>()
+        const onError = vi.fn<(error: Error) => void>()
+        const onComplete = vi.fn<() => void>()
+        const writer = createWriter()
+        const { abort, close } = writer
+
+        mockSaveFilePicker(writer)
         const { source, chunkCount, getProduced } = createReadySource(
           sourceKind,
           cancel,
@@ -114,6 +119,12 @@ describe.each([false, true])(
   },
 )
 
+async function* readyChunks(): AsyncGenerator<Uint8Array> {
+  for (let index = 0; index < 200_000; index += 1) {
+    yield Promise.resolve(new Uint8Array(0))
+  }
+}
+
 describe('stream task scheduling', () => {
   it('allows browser tasks while consuming a stream without a cancellation signal', async () => {
     let taskRan = false
@@ -121,13 +132,9 @@ describe('stream task scheduling', () => {
     const timer = setTimeout(() => {
       taskRan = true
     }, 0)
-    async function* generate(): AsyncGenerator<Uint8Array> {
-      for (let index = 0; index < 200_000; index += 1) {
-        yield new Uint8Array(0)
-      }
-    }
+
     try {
-      await new StreamDownloader().saveStream(generate(), 'ready.bin', {
+      await new StreamDownloader().saveStream(readyChunks(), 'ready.bin', {
         disableClick: true,
         onProgress() {
           observedTask ||= taskRan

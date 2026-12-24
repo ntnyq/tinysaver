@@ -1,5 +1,10 @@
+import {
+  createAbortError,
+  throwIfAborted,
+  toError,
+  withTimeoutSignal,
+} from '../shared/abort'
 import type { DownloadOptions } from '../types'
-import { createAbortError, toError, withTimeoutSignal } from './abort'
 import { clickAfterDelay } from './dom'
 import { reportDownloadError } from './lifecycle'
 
@@ -41,16 +46,44 @@ export async function checkCors(
       mode: 'cors',
       signal: options.signal ?? null,
     })
+
     return response.ok && response.type === 'cors'
   } catch (error) {
     if (
-      options.signal?.aborted ||
+      options.signal?.aborted === true ||
       (error instanceof Error && error.name === 'AbortError')
     ) {
       throw createAbortError()
     }
+
     return false
   }
+}
+
+function getResponseBlob(request: XMLHttpRequest): Blob {
+  if (request.status < 200 || request.status >= 300) {
+    throw new Error(`Failed to download: ${request.statusText}`)
+  }
+
+  if (!(request.response instanceof Blob)) {
+    throw new Error('Remote download did not return Blob content')
+  }
+
+  return request.response
+}
+
+function createRequest(url: string, options: DownloadOptions) {
+  const headers = new Headers(options.fetchOptions?.headers)
+  const request = new XMLHttpRequest()
+
+  request.open('GET', url, true)
+  request.responseType = 'blob'
+  request.withCredentials = options.fetchOptions?.credentials === 'include'
+  headers.forEach((value, headerName) =>
+    request.setRequestHeader(headerName, value),
+  )
+
+  return request
 }
 
 /**
@@ -69,31 +102,25 @@ export function downloadWithProgress(
   saveBlob: SaveRemoteBlob,
 ) {
   return new Promise<void>((resolve, reject) => {
-    const headers = new Headers(options.fetchOptions?.headers)
     const { signal, cleanup } = withTimeoutSignal(options)
-    if (signal?.aborted) {
+
+    if (signal?.aborted === true) {
       cleanup()
       reject(createAbortError())
+
       return
     }
 
-    const request = new XMLHttpRequest()
-    request.open('GET', url, true)
-    request.responseType = 'blob'
-    request.withCredentials = options.fetchOptions?.credentials === 'include'
-    // oxlint-disable-next-line unicorn/no-array-for-each -- Headers is not an array.
-    headers.forEach((value, headerName) =>
-      request.setRequestHeader(headerName, value),
-    )
-
+    const request = createRequest(url, options)
     const abortRequest = () => request.abort()
     const cleanupRequest = () => {
       cleanup()
       signal?.removeEventListener('abort', abortRequest)
     }
+
     signal?.addEventListener('abort', abortRequest, { once: true })
 
-    request.onprogress = event => {
+    function onProgress(event: ProgressEvent) {
       try {
         options.onProgress?.(
           event.loaded,
@@ -101,28 +128,19 @@ export function downloadWithProgress(
         )
       } catch (error) {
         cleanupRequest()
-        request.onload = null
-        request.onprogress = null
+        request.removeEventListener('load', onLoad)
+        request.removeEventListener('progress', onProgress)
         // Preserve the callback failure before abort emits an AbortError.
         reject(toError(error))
         request.abort()
       }
     }
 
-    request.onload = () => {
+    function onLoad() {
       cleanupRequest()
-      if (request.status < 200 || request.status >= 300) {
-        reject(new Error(`Failed to download: ${request.statusText}`))
-        return
-      }
-
-      if (!(request.response instanceof Blob)) {
-        reject(new Error('Remote download did not return Blob content'))
-        return
-      }
 
       try {
-        Promise.resolve(saveBlob(request.response, name, options)).then(
+        Promise.resolve(saveBlob(getResponseBlob(request), name, options)).then(
           resolve,
           reject,
         )
@@ -131,14 +149,16 @@ export function downloadWithProgress(
       }
     }
 
-    request.onerror = () => {
+    request.addEventListener('progress', onProgress)
+    request.addEventListener('load', onLoad)
+    request.addEventListener('error', () => {
       cleanupRequest()
       reject(new Error('Network error occurred during download'))
-    }
-    request.onabort = () => {
+    })
+    request.addEventListener('abort', () => {
       cleanupRequest()
       reject(createAbortError())
-    }
+    })
     request.send()
   })
 }
@@ -167,12 +187,11 @@ export async function downloadRemoteUrl(
   }
 
   try {
-    if (signal?.aborted) {
-      throw createAbortError()
-    }
+    throwIfAborted(signal)
 
     let useGet = requestOptions.skipHead
-    if (!useGet) {
+
+    if (useGet !== true) {
       requestOptions.onPhaseChange?.('probing')
       useGet = await dependencies.checkCors(url, requestOptions)
     }
@@ -181,19 +200,26 @@ export async function downloadRemoteUrl(
       requestOptions.onPhaseChange?.('downloading')
       await dependencies.downloadWithProgress(url, name, requestOptions)
     } else {
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.target = '_blank'
-      anchor.rel = 'noopener'
-      if (!requestOptions.disableClick) {
-        await clickAfterDelay(anchor, requestOptions)
-      }
-      requestOptions.onPhaseChange?.('completed')
-      requestOptions.onComplete?.()
+      await openRemoteUrl(url, requestOptions)
     }
   } catch (error) {
     throw reportDownloadError(error, requestOptions)
   } finally {
     cleanup()
   }
+}
+
+async function openRemoteUrl(url: string, requestOptions: DownloadOptions) {
+  const anchor = document.createElement('a')
+
+  anchor.href = url
+  anchor.target = '_blank'
+  anchor.rel = 'noopener'
+
+  if (requestOptions.disableClick !== true) {
+    await clickAfterDelay(anchor, requestOptions)
+  }
+
+  requestOptions.onPhaseChange?.('completed')
+  requestOptions.onComplete?.()
 }

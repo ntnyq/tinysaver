@@ -1,12 +1,7 @@
-import { afterEach, assert, describe, expect, it, vi } from 'vitest'
-import { StreamDownloader } from '../src/stream'
+import { assert, describe, expect, it, vi } from 'vitest'
+import { StreamDownloader } from '../../src/stream'
 
 describe('stream fallback buffering', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
-
   it.each([
     { emptyChunks: 20_000, dataBytes: 1 },
     { emptyChunks: 0, dataBytes: 131_077 },
@@ -17,6 +12,7 @@ describe('stream fallback buffering', () => {
       const NativeBlob = Blob
       let retainedParts = 0
       let retainedCapacity = 0
+
       vi.stubGlobal(
         'Blob',
         class extends NativeBlob {
@@ -32,21 +28,27 @@ describe('stream fallback buffering', () => {
         },
       )
       let savedBlob: Blob | undefined
+
       vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
         assert(blob instanceof Blob)
         savedBlob = blob
+
         return 'blob:bounded-buffer'
       })
+
       async function* generate(): AsyncGenerator<Uint8Array> {
         for (let index = 0; index < emptyChunks; index += 1) {
-          yield new Uint8Array(0)
+          yield Promise.resolve(new Uint8Array(0))
         }
+
         const byte = new Uint8Array(1)
+
         for (let index = 0; index < dataBytes; index += 1) {
           byte[0] = index % 256
-          yield byte
+          yield Promise.resolve(byte)
         }
       }
+
       const maxBufferBytes = Math.max(1, dataBytes)
 
       await new StreamDownloader().saveStream(generate(), 'buffer.bin', {
@@ -60,6 +62,7 @@ describe('stream fallback buffering', () => {
       expect(retainedParts).toBeLessThanOrEqual(Math.ceil(dataBytes / 1024))
       expect(retainedCapacity).toBeLessThanOrEqual(maxBufferBytes)
       const bytes = new Uint8Array(await savedBlob.arrayBuffer())
+
       expect([...bytes]).toStrictEqual(
         Array.from({ length: dataBytes }, (_, index) => index % 256),
       )
@@ -67,7 +70,8 @@ describe('stream fallback buffering', () => {
   )
 
   it('cancels when a chunk exceeds the remaining capacity of a partial block', async () => {
-    const cancel = vi.fn()
+    const onError = vi.fn<(error: Error) => void>()
+    const cancel = vi.fn<(reason?: unknown) => void>()
     const createObjectURL = vi.spyOn(URL, 'createObjectURL')
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -81,9 +85,11 @@ describe('stream fallback buffering', () => {
       new StreamDownloader().saveStream(stream, 'overflow.bin', {
         disableClick: true,
         maxBufferBytes: 3,
+        onError,
       }),
     ).rejects.toThrow('Stream exceeds maximum buffered size of 3 bytes')
 
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(RangeError))
     expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.any(RangeError))
     expect(createObjectURL).not.toHaveBeenCalled()
     expect(stream.locked).toBe(false)

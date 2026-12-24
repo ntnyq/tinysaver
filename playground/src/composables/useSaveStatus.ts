@@ -39,6 +39,7 @@ export function useSaveStatus() {
     if (totalBytes <= 0) {
       return
     }
+
     progress.value = Math.min(100, Math.round((loadedBytes / totalBytes) * 100))
   }
 

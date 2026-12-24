@@ -25,11 +25,13 @@ function createCsvPayload(rowCount: number): CsvPayload {
   for (let start = 1; start <= rowCount; start += batchSize) {
     const lines: string[] = []
     const end = Math.min(start + batchSize - 1, rowCount)
+
     for (let index = start; index <= end; index += 1) {
       lines.push(
         `${index},record-${String(index).padStart(4, '0')},${index * 17}\n`,
       )
     }
+
     chunks.push(encoder.encode(lines.join('')))
   }
 
@@ -51,18 +53,22 @@ function createCsvResponse(csvPayload: CsvPayload): Response {
       await new Promise<void>(resolve => {
         globalThis.setTimeout(resolve, 18)
       })
+
       if (isCancelled) {
         return
       }
 
       const chunk = csvPayload.chunks[chunkIndex]
+
       if (!chunk) {
         controller.close()
+
         return
       }
 
       controller.enqueue(chunk)
       chunkIndex += 1
+
       if (chunkIndex === csvPayload.chunks.length) {
         controller.close()
       }
@@ -91,13 +97,14 @@ function cancelSave() {
 
 async function saveFile() {
   const controller = new AbortController()
+
   abortController.value = controller
   status.start('Streaming CSV chunks')
 
   try {
     await saveStream(createCsvResponse(payload.value), resolvedFilename.value, {
       onComplete: () => status.complete('Streamed file saved'),
-      onError: error => {
+      onError(error) {
         if (error.name === 'AbortError') {
           status.markAborted()
         } else {

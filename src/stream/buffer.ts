@@ -1,0 +1,84 @@
+import { DEFAULT_STREAM_MAX_BUFFER_BYTES } from '../constants'
+import type { SaveStreamOptions } from '../types'
+import { consumeStream, type ResolvedStreamSource } from './source'
+
+const STREAM_BUFFER_BLOCK_BYTES = 64 * 1024
+
+function createBufferLimitError(maxBufferBytes: number): RangeError {
+  return new RangeError(
+    `Stream exceeds maximum buffered size of ${maxBufferBytes} bytes`,
+  )
+}
+
+export async function createBufferedBlob(
+  readableStream: ReadableStream<Uint8Array>,
+  resolvedSource: ResolvedStreamSource,
+  downloadOptions: SaveStreamOptions,
+): Promise<Blob> {
+  const maxBufferBytes =
+    downloadOptions.maxBufferBytes ?? DEFAULT_STREAM_MAX_BUFFER_BYTES
+
+  if (!Number.isSafeInteger(maxBufferBytes) || maxBufferBytes <= 0) {
+    throw new TypeError('maxBufferBytes must be a positive safe integer')
+  }
+
+  if (resolvedSource.expectedBytes > maxBufferBytes) {
+    const error = createBufferLimitError(maxBufferBytes)
+
+    readableStream.cancel(error).catch(() => null)
+
+    throw error
+  }
+
+  const chunks: BlobPart[] = []
+  let bufferedBytes = 0
+  const buffer: { block: Uint8Array<ArrayBuffer> | null; offset: number } = {
+    block: null,
+    offset: 0,
+  }
+
+  await consumeStream(
+    readableStream,
+    downloadOptions,
+    resolvedSource.expectedBytes,
+    chunk => {
+      if (bufferedBytes + chunk.byteLength > maxBufferBytes) {
+        throw createBufferLimitError(maxBufferBytes)
+      }
+
+      // Coalesce small chunks so retained objects are bounded by byte capacity.
+      let chunkOffset = 0
+
+      while (chunkOffset < chunk.byteLength) {
+        buffer.block ??= new Uint8Array(
+          Math.min(STREAM_BUFFER_BLOCK_BYTES, maxBufferBytes - bufferedBytes),
+        )
+        const block = buffer.block
+        const copyBytes = Math.min(
+          block.byteLength - buffer.offset,
+          chunk.byteLength - chunkOffset,
+        )
+
+        block.set(
+          chunk.subarray(chunkOffset, chunkOffset + copyBytes),
+          buffer.offset,
+        )
+        bufferedBytes += copyBytes
+        chunkOffset += copyBytes
+        buffer.offset += copyBytes
+
+        if (buffer.offset === block.byteLength) {
+          chunks.push(block)
+          buffer.block = null
+          buffer.offset = 0
+        }
+      }
+    },
+  )
+
+  if (buffer.block) {
+    chunks.push(buffer.block.subarray(0, buffer.offset))
+  }
+
+  return new Blob(chunks, { type: resolvedSource.mimeType })
+}

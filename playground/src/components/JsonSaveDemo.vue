@@ -21,7 +21,10 @@ const status = useSaveStatus()
 
 const parsedJson = computed<JsonParseResult>(() => {
   try {
-    return { data: JSON.parse(jsonSource.value) as unknown, valid: true }
+    return {
+      data: JSON.parse(jsonSource.value) as unknown,
+      valid: true,
+    }
   } catch (error) {
     return {
       message: error instanceof Error ? error.message : 'Invalid JSON',
@@ -39,10 +42,12 @@ const preview = computed(() =>
 function saveFile() {
   if (!parsedJson.value.valid) {
     status.fail(new SyntaxError(parsedJson.value.message))
+
     return
   }
 
   status.start('Serializing JSON')
+
   try {
     saveJSON(parsedJson.value.data, resolvedFilename.value, {
       onComplete: () => status.complete('JSON file saved'),

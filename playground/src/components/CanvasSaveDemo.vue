@@ -13,25 +13,10 @@ const filename = shallowRef('tinysaver-card.png')
 
 const resolvedFilename = computed(() => filename.value.trim() || 'canvas.png')
 
-function fitCaption(
-  context: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): number {
-  let fontSize = 86
-  while (fontSize > 42) {
-    context.font = `700 ${fontSize}px "Arial Rounded MT Bold", "Avenir Next", sans-serif`
-    if (context.measureText(text).width <= maxWidth) {
-      return fontSize
-    }
-    fontSize -= 4
-  }
-  return fontSize
-}
-
 function drawPreview() {
   const element = canvasRef.value
   const context = element?.getContext('2d')
+
   if (!element || !context) {
     return
   }
@@ -49,13 +34,25 @@ function drawPreview() {
   context.font = '700 22px "SFMono-Regular", monospace'
   context.fillText('TINYSAVER / CANVAS', 142, 158)
 
-  const displayText = caption.value.trim() || 'Untitled canvas'
-  const fontSize = fitCaption(context, displayText, 850)
+  const drawCaption = () => {
+    const displayText = caption.value.trim() || 'Untitled canvas'
+    let fontSize = 86
 
-  context.font = `700 ${fontSize}px "Arial Rounded MT Bold", "Avenir Next", sans-serif`
-  context.fillStyle = '#10231d'
-  context.fillText(displayText, 142, 330)
+    for (;;) {
+      context.font = `700 ${fontSize}px "Arial Rounded MT Bold", "Avenir Next", sans-serif`
 
+      if (fontSize <= 42 || context.measureText(displayText).width <= 850) {
+        break
+      }
+
+      fontSize -= 4
+    }
+
+    context.fillStyle = '#10231d'
+    context.fillText(displayText, 142, 330)
+  }
+
+  drawCaption()
   context.strokeStyle = '#a9beb6'
   context.lineWidth = 3
   context.beginPath()
@@ -70,10 +67,12 @@ function drawPreview() {
 function saveFile() {
   if (!canvasRef.value) {
     status.fail(new Error('Canvas is not ready'))
+
     return
   }
 
   status.start('Rendering PNG')
+
   try {
     saveCanvas(canvasRef.value, resolvedFilename.value, {
       onComplete: () => status.complete('Canvas image saved'),

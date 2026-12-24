@@ -8,7 +8,6 @@ interface Props {
   progress?: number | null
 }
 
-// oxlint-disable-next-line no-undef -- Vue compiler macro
 const props = defineProps<Props>()
 
 const indicatorClass = computed(() => ({

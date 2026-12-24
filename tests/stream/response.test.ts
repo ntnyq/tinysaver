@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { afterEach, assert, describe, expect, it, vi } from 'vitest'
-import { StreamDownloader } from '../src/stream'
+import { assert, describe, expect, it, vi } from 'vitest'
+import { StreamDownloader } from '../../src/stream'
 
 async function withCompressedResponse(
   content: string,
@@ -16,12 +16,15 @@ async function withCompressedResponse(
     })
     response.end(compressed)
   })
+
   await new Promise<void>(resolve => {
     server.listen(0, '127.0.0.1', resolve)
   })
+
   try {
     const address = server.address()
-    assert(address && typeof address !== 'string')
+
+    assert(address !== null && typeof address !== 'string')
     await consume(await fetch(`http://127.0.0.1:${address.port}/export`))
   } finally {
     await new Promise<void>((resolve, reject) => {
@@ -31,14 +34,10 @@ async function withCompressedResponse(
 }
 
 describe('stream response lengths', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it.each(['hello', 'x'.repeat(1024)])(
     'saves decoded gzip content within its actual byte limit (case %#)',
     async content => {
-      const onProgress = vi.fn()
+      const onProgress = vi.fn<(loaded: number, total: number) => void>()
       const createObjectURL = vi.spyOn(URL, 'createObjectURL')
 
       await withCompressedResponse(content, async response => {
@@ -51,6 +50,7 @@ describe('stream response lengths', () => {
       })
 
       const blob = createObjectURL.mock.calls[0]?.[0]
+
       assert(blob instanceof Blob)
       await expect(blob.text()).resolves.toBe(content)
       expect(onProgress).toHaveBeenLastCalledWith(content.length, 0)
@@ -58,7 +58,7 @@ describe('stream response lengths', () => {
   )
 
   it('enforces the decoded byte limit even when the compressed length fits', async () => {
-    const onError = vi.fn()
+    const onError = vi.fn<(error: Error) => void>()
     const createObjectURL = vi.spyOn(URL, 'createObjectURL')
 
     await withCompressedResponse('x'.repeat(1024), async response => {
@@ -75,37 +75,28 @@ describe('stream response lengths', () => {
     expect(createObjectURL).not.toHaveBeenCalled()
   })
 
-  it('treats a CORS response with an unexposed content encoding as unknown length', async () => {
-    const response = new Response('hello', {
-      headers: { 'content-length': '25' },
-    })
-    vi.spyOn(response, 'type', 'get').mockReturnValue('cors')
-    const onProgress = vi.fn()
-
-    await new StreamDownloader().saveStream(response, 'cors.txt', {
-      disableClick: true,
-      maxBufferBytes: 5,
-      onProgress,
-      revokeTimeout: 0,
-    })
-
-    expect(onProgress).toHaveBeenLastCalledWith(5, 0)
-  })
-
-  it('uses an explicitly exposed identity encoding for CORS progress', async () => {
-    const response = new Response('hello', {
+  it.each<{ encoding: string; headers: HeadersInit; total: number }>([
+    { encoding: 'unexposed', headers: { 'content-length': '25' }, total: 0 },
+    {
+      encoding: 'identity',
       headers: { 'content-encoding': 'identity', 'content-length': '5' },
-    })
-    vi.spyOn(response, 'type', 'get').mockReturnValue('cors')
-    const onProgress = vi.fn()
+      total: 5,
+    },
+  ])(
+    'reports a total of $total for CORS responses with $encoding encoding',
+    async ({ headers, total }) => {
+      const response = new Response('hello', { headers })
+      const onProgress = vi.fn<(loaded: number, total: number) => void>()
 
-    await new StreamDownloader().saveStream(response, 'identity.txt', {
-      disableClick: true,
-      maxBufferBytes: 5,
-      onProgress,
-      revokeTimeout: 0,
-    })
+      vi.spyOn(response, 'type', 'get').mockReturnValue('cors')
+      await new StreamDownloader().saveStream(response, 'cors.txt', {
+        disableClick: true,
+        maxBufferBytes: 5,
+        onProgress,
+        revokeTimeout: 0,
+      })
 
-    expect(onProgress).toHaveBeenLastCalledWith(5, 5)
-  })
+      expect(onProgress).toHaveBeenLastCalledWith(5, total)
+    },
+  )
 })

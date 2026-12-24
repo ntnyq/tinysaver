@@ -1,7 +1,7 @@
 import { isString } from '@ntnyq/utils'
 import { DEFAULT_DOWNLOAD_OPTIONS } from '../constants'
+import { createAbortError, throwIfAborted } from '../shared/abort'
 import type { DownloadOptions } from '../types'
-import { createAbortError } from './abort'
 
 function clickElement(element: HTMLElement) {
   const event = new MouseEvent('click', {
@@ -25,8 +25,10 @@ export function clickAfterDelay(
   options: DownloadOptions,
 ) {
   const signal = options.signal
-  if (signal?.aborted) {
+
+  if (signal?.aborted === true) {
     element.remove()
+
     return Promise.reject(createAbortError())
   }
 
@@ -36,6 +38,7 @@ export function clickAfterDelay(
       resolve,
       options.clickDelay ?? DEFAULT_DOWNLOAD_OPTIONS.clickDelay,
     )
+
     abortHandler = () => {
       clearTimeout(timeoutId)
       reject(createAbortError())
@@ -45,15 +48,15 @@ export function clickAfterDelay(
 
   return delay
     .then(() => {
-      if (signal?.aborted) {
-        throw createAbortError()
-      }
-      clickElement(element)
+      throwIfAborted(signal)
+
+      return clickElement(element)
     })
     .finally(() => {
       if (abortHandler) {
         signal?.removeEventListener('abort', abortHandler)
       }
+
       element.remove()
     })
 }
@@ -69,9 +72,10 @@ function createDownloadAnchor(
   options: DownloadOptions,
 ): HTMLAnchorElement {
   const anchor = document.createElement('a')
+
   anchor.rel = 'noopener'
 
-  if (options.openInNewTab) {
+  if (options.openInNewTab === true) {
     anchor.target = '_blank'
   } else {
     anchor.download = name
@@ -102,23 +106,24 @@ export function saveWithDownloadAttribute(
   options: DownloadOptions,
   downloadRemoteUrl: RemoteUrlDownload,
 ) {
-  if (options.signal?.aborted) {
-    throw createAbortError()
-  }
+  throwIfAborted(options.signal)
+
   const anchor = createDownloadAnchor(name, options)
 
   if (isString(source)) {
     anchor.href = source
+
     if (anchor.protocol !== 'data:' && anchor.origin !== location.origin) {
       return downloadRemoteUrl(source, name, options).catch(() => {
         // The remote workflow already reported this lifecycle error.
       })
     }
 
-    if (options.disableClick) {
+    if (options.disableClick === true) {
       options.onPhaseChange?.('completed')
       options.onComplete?.()
-      return
+
+      return undefined
     }
 
     return scheduleAnchorClick(anchor, options, () => {
@@ -129,7 +134,17 @@ export function saveWithDownloadAttribute(
 
   options.onPhaseChange?.('saving')
   const objectUrl = URL.createObjectURL(source)
+
   anchor.href = objectUrl
+
+  return saveObjectUrl(anchor, objectUrl, options)
+}
+
+function saveObjectUrl(
+  anchor: HTMLAnchorElement,
+  objectUrl: string,
+  options: DownloadOptions,
+) {
   const scheduleRevoke = () => {
     setTimeout(
       () => URL.revokeObjectURL(objectUrl),
@@ -137,14 +152,15 @@ export function saveWithDownloadAttribute(
     )
   }
 
-  if (options.disableClick) {
+  if (options.disableClick === true) {
     scheduleRevoke()
-    if (options.signal?.aborted) {
-      throw createAbortError()
-    }
+
+    throwIfAborted(options.signal)
+
     options.onPhaseChange?.('completed')
     options.onComplete?.()
-    return
+
+    return undefined
   }
 
   return scheduleAnchorClick(anchor, options, () => {

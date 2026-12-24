@@ -6,7 +6,7 @@ export {
   saveJSON,
   saveText,
 } from './core'
-export { FileDownloader } from './downloader'
+export { FileDownloader } from './downloader/file'
 export type {
   DownloadOptions,
   DownloadPhase,

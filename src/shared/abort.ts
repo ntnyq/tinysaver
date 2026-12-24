@@ -12,8 +12,21 @@ interface TimeoutSignal {
  */
 export function createAbortError(): Error {
   const error = new Error('The operation was aborted')
+
   error.name = 'AbortError'
+
   return error
+}
+
+/**
+ * Stops a transport at a cancellation boundary using the shared AbortError.
+ *
+ * @param signal - Effective signal for the active operation.
+ */
+export function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted === true) {
+    throw createAbortError()
+  }
 }
 
 /**
@@ -21,7 +34,7 @@ export function createAbortError(): Error {
  *
  * The underlying operation may finish later when cancellation wins the race.
  *
- * @typeParam Value - Value resolved by the underlying operation.
+ * @template Value - Value resolved by the underlying operation.
  * @param promise - Operation to observe without cancelling it directly.
  * @param signal - Signal that rejects the wait with an `AbortError`.
  * @returns A promise that preserves the operation's result or rejects on abort.
@@ -39,17 +52,20 @@ export function waitWithSignal<Value>(
       signal.removeEventListener('abort', abort)
       reject(createAbortError())
     }
+
     signal.addEventListener('abort', abort, { once: true })
     promise.then(
       value => {
         signal.removeEventListener('abort', abort)
-        resolve(value)
+
+        return resolve(value)
       },
-      error => {
+      (error: unknown) => {
         signal.removeEventListener('abort', abort)
-        reject(error)
+        reject(toError(error))
       },
     )
+
     if (signal.aborted) {
       abort()
     }
@@ -69,9 +85,11 @@ export function toError(error: unknown): Error {
 
   if (typeof error === 'object' && error !== null && 'message' in error) {
     const normalizedError = new Error(String(error.message))
+
     if ('name' in error && typeof error.name === 'string') {
       normalizedError.name = error.name
     }
+
     return normalizedError
   }
 
@@ -88,6 +106,7 @@ export function withTimeoutSignal(
   options: Pick<DownloadOptions, 'signal' | 'timeout'>,
 ): TimeoutSignal {
   const timeout = options.timeout ?? 0
+
   if (timeout <= 0) {
     return {
       signal: options.signal,
@@ -100,7 +119,7 @@ export function withTimeoutSignal(
   const sourceSignal = options.signal
   const relayAbort = () => controller.abort()
 
-  if (sourceSignal?.aborted) {
+  if (sourceSignal?.aborted === true) {
     controller.abort()
   } else {
     sourceSignal?.addEventListener('abort', relayAbort, { once: true })
@@ -108,7 +127,7 @@ export function withTimeoutSignal(
 
   return {
     signal: controller.signal,
-    cleanup: () => {
+    cleanup() {
       clearTimeout(timeoutId)
       sourceSignal?.removeEventListener('abort', relayAbort)
     },

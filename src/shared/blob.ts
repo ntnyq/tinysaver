@@ -13,7 +13,7 @@ const UTF8_TEXT_MIME_PATTERN =
  * @returns The original Blob or a BOM-prefixed Blob with the same MIME type.
  */
 export function addBom(blob: Blob, options: DownloadOptions): Blob {
-  if (!options.autoBom || !UTF8_TEXT_MIME_PATTERN.test(blob.type)) {
+  if (options.autoBom !== true || !UTF8_TEXT_MIME_PATTERN.test(blob.type)) {
     return blob
   }
 

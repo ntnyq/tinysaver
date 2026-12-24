@@ -16,9 +16,9 @@
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
+    "**/fixtures/**",
     "pnpm-lock.yaml",
     "**/*.min.*",
-    "**/tests/fixtures/**",
   ],
   "insertFinalNewline": true,
   "jsxSingleQuote": true,

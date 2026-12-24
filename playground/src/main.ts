@@ -1,6 +1,8 @@
-import { createApp } from 'vue'
+// oxlint-disable-next-line import/no-unassigned-import -- Vite loads this stylesheet for its side effects.
 import 'virtual:uno.css'
-import App from './App.vue'
+// oxlint-disable-next-line import/no-unassigned-import -- Vite loads this stylesheet for its side effects.
 import './styles.css'
+import { createApp } from 'vue'
+import App from './App.vue'
 
 createApp(App).mount('#app')

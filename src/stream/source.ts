@@ -1,9 +1,13 @@
+import {
+  createAbortError,
+  throwIfAborted,
+  waitWithSignal,
+} from '../shared/abort'
 import type {
   DownloadOptions,
   DownloadStreamSource,
   SaveStreamOptions,
 } from '../types'
-import { createAbortError, waitWithSignal } from './abort'
 
 const DEFAULT_BINARY_MIME = 'application/octet-stream'
 const STREAM_TASK_BUDGET_MS = 8
@@ -21,6 +25,7 @@ export interface ResolvedStreamSource {
 
 function getExpectedBytes(response: Response): number {
   const contentEncoding = response.headers.get('content-encoding')
+
   // Fetch decodes the body but preserves the encoded Content-Length. CORS can
   // hide Content-Encoding, so its absence does not establish an identity body.
   if (
@@ -30,7 +35,9 @@ function getExpectedBytes(response: Response): number {
   ) {
     return 0
   }
+
   const expectedBytes = Number(response.headers.get('content-length'))
+
   return Number.isSafeInteger(expectedBytes) && expectedBytes > 0
     ? expectedBytes
     : 0
@@ -47,12 +54,14 @@ export function resolveStreamSource(
   source: DownloadStreamSource,
   options?: SaveStreamOptions,
 ): ResolvedStreamSource | null {
+  const mimeType = options?.mimeType ?? ''
+
   // Response constructors differ across windows, including same-origin frames.
   if (!('body' in source && 'headers' in source)) {
     return {
       source,
       expectedBytes: 0,
-      mimeType: options?.mimeType || DEFAULT_BINARY_MIME,
+      mimeType: mimeType || DEFAULT_BINARY_MIME,
     }
   }
 
@@ -64,8 +73,8 @@ export function resolveStreamSource(
     source: source.body,
     expectedBytes: getExpectedBytes(source),
     mimeType:
-      options?.mimeType ||
-      source.headers.get('content-type') ||
+      mimeType ||
+      (source.headers.get('content-type') ?? '') ||
       DEFAULT_BINARY_MIME,
   }
 }
@@ -85,6 +94,7 @@ export function toReadableStream(
 
   const iterator = source[Symbol.asyncIterator]()
   let cancelled = false
+
   return new ReadableStream<Uint8Array>({
     async cancel() {
       cancelled = true
@@ -92,15 +102,17 @@ export function toReadableStream(
     },
     async pull(controller) {
       try {
-        const { done, value } = await iterator.next()
+        const result = await iterator.next()
+
         if (cancelled) {
           return
         }
-        if (done) {
+
+        if (result.done === true) {
           controller.close()
         } else {
           // Iterators may reuse their buffer as soon as the next pull starts.
-          controller.enqueue(new Uint8Array(value))
+          controller.enqueue(new Uint8Array(result.value))
         }
       } catch (error) {
         controller.error(error)
@@ -138,28 +150,31 @@ export async function consumeStream(
   signal?.addEventListener('abort', abortStream, { once: true })
 
   try {
-    if (signal?.aborted) {
+    if (signal?.aborted === true) {
       abortStream()
+
       throw createAbortError()
     }
-    while (true) {
+
+    for (;;) {
       // Sequential reads and writes preserve backpressure and bounded memory.
       // oxlint-disable-next-line no-await-in-loop
       const { done, value } = await waitWithSignal(reader.read(), signal)
-      if (signal?.aborted) {
-        throw createAbortError()
-      }
+
+      throwIfAborted(signal)
+
       if (done) {
         return
       }
 
       // oxlint-disable-next-line no-await-in-loop
       await waitWithSignal(Promise.resolve(write(value)), signal)
-      if (signal?.aborted) {
-        throw createAbortError()
-      }
+
+      throwIfAborted(signal)
+
       loadedBytes += value.byteLength
       options.onProgress?.(loadedBytes, expectedBytes)
+
       if (performance.now() - taskStartedAt >= STREAM_TASK_BUDGET_MS) {
         // Ready reads and writes only yield microtasks. Periodically allow
         // timers, user cancellation, and rendering to run as browser tasks.
@@ -174,10 +189,10 @@ export async function consumeStream(
       }
     }
   } catch (error) {
-    if (!signal?.aborted) {
-      reader.cancel(error).catch(() => null)
-    }
-    throw signal?.aborted ? createAbortError() : error
+    throwIfAborted(signal)
+    reader.cancel(error).catch(() => null)
+
+    throw error
   } finally {
     signal?.removeEventListener('abort', abortStream)
     reader.releaseLock()

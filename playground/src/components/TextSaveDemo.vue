@@ -14,6 +14,7 @@ const status = useSaveStatus()
 
 function saveFile() {
   status.start('Preparing text file')
+
   try {
     saveText(text.value, resolvedFilename.value, {
       onComplete: () => status.complete('Text file saved'),

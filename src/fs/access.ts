@@ -1,5 +1,5 @@
+import { throwIfAborted, waitWithSignal } from '../shared/abort'
 import type { DownloadOptions } from '../types'
-import { createAbortError, waitWithSignal } from './abort'
 
 /**
  * File writer operations used by the Blob and stream download transports.
@@ -28,23 +28,26 @@ type FileSystemAccessWindow = Omit<Window, 'showSaveFilePicker'> & {
 }
 
 /**
- * Resolves the preferred file picker and binds it to its browser window.
- *
- * @param options - Download options controlling File System Access preference.
- * @returns The bound picker, or `null` when it is unavailable or not preferred.
+ * Returns null synchronously when the caller should use browser downloads.
  */
-export function getSaveFilePicker(
+export function openFileDestination(
+  name: string,
   options: DownloadOptions,
-): SaveFilePicker | null {
+): Promise<FileSystemWritable> | null {
   const browserWindow = window as FileSystemAccessWindow
+
   if (
-    !options.preferFileSystemAccess ||
+    options.preferFileSystemAccess !== true ||
     typeof browserWindow.showSaveFilePicker !== 'function'
   ) {
     return null
   }
 
-  return browserWindow.showSaveFilePicker.bind(browserWindow)
+  const picker = browserWindow.showSaveFilePicker.bind(browserWindow)
+
+  options.onPhaseChange?.('saving')
+
+  return createFileSystemWritable(picker, name, options.signal)
 }
 
 /**
@@ -57,71 +60,28 @@ export function getSaveFilePicker(
  * @param signal - Cancellation signal for destination creation.
  * @returns The writable destination ready to receive file content.
  */
-export async function createFileSystemWritable(
+async function createFileSystemWritable(
   picker: SaveFilePicker,
   name: string,
   signal?: AbortSignal,
 ): Promise<FileSystemWritable> {
-  if (signal?.aborted) {
-    throw createAbortError()
-  }
+  throwIfAborted(signal)
+
   const handle = await waitWithSignal(picker({ suggestedName: name }), signal)
-  if (signal?.aborted) {
-    throw createAbortError()
-  }
+
+  throwIfAborted(signal)
 
   const pendingWritable = handle.createWritable()
+
   try {
     const writable = await waitWithSignal(pendingWritable, signal)
-    if (signal?.aborted) {
-      throw createAbortError()
-    }
+
+    throwIfAborted(signal)
+
     return writable
   } catch (error) {
     pendingWritable.then(writable => writable.abort?.(error)).catch(() => null)
+
     throw error
   }
-}
-
-/**
- * Writes a Blob directly through the File System Access API when preferred.
- *
- * @param blob - Blob content to write.
- * @param name - Suggested filename shown by the browser picker.
- * @param options - Download options controlling API preference and callbacks.
- * @returns Whether the File System Access workflow handled the Blob.
- */
-export async function saveBlobWithFileSystemAccess(
-  blob: Blob,
-  name: string,
-  options: DownloadOptions,
-): Promise<boolean> {
-  const showSaveFilePicker = getSaveFilePicker(options)
-  if (!showSaveFilePicker) {
-    return false
-  }
-
-  options.onPhaseChange?.('saving')
-  const writable = await createFileSystemWritable(
-    showSaveFilePicker,
-    name,
-    options.signal,
-  )
-  try {
-    if (options.signal?.aborted) {
-      throw createAbortError()
-    }
-    await waitWithSignal(writable.write(blob), options.signal)
-    if (options.signal?.aborted) {
-      throw createAbortError()
-    }
-    // Closing commits the file and cannot reliably be interrupted by abort().
-    await writable.close()
-  } catch (error) {
-    void writable.abort?.(error).catch(() => null)
-    throw error
-  }
-  options.onPhaseChange?.('completed')
-  options.onComplete?.()
-  return true
 }

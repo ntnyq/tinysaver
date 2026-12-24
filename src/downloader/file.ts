@@ -5,23 +5,23 @@ import {
   DEFAULT_IMAGE_TYPE,
   DEFAULT_JSON_MIME,
   DEFAULT_TEXT_MIME,
-} from './constants'
-import { toError } from './downloader/abort'
-import { addBom, resolveFilename } from './downloader/blob'
-import { saveWithDownloadAttribute } from './downloader/dom'
-import { saveBlobWithFileSystemAccess } from './downloader/file-system-access'
-import { reportDownloadError } from './downloader/lifecycle'
-import {
-  checkCors as checkRemoteCors,
-  downloadRemoteUrl,
-  downloadWithProgress as downloadRemoteWithProgress,
-} from './downloader/remote'
+} from '../constants'
+import { saveBlobWithFileSystemAccess } from '../fs/blob'
+import { toError } from '../shared/abort'
+import { addBom, resolveFilename } from '../shared/blob'
 import type {
   DownloadOptions,
   SaveCanvasOptions,
   SaveJSONOptions,
   SaveTextOptions,
-} from './types'
+} from '../types'
+import { saveWithDownloadAttribute } from './dom'
+import { reportDownloadError } from './lifecycle'
+import {
+  checkCors as checkRemoteCors,
+  downloadRemoteUrl,
+  downloadWithProgress as downloadRemoteWithProgress,
+} from './remote'
 
 /**
  * Coordinates browser download transports behind a reusable object-oriented API.
@@ -31,10 +31,6 @@ import type {
  */
 export class FileDownloader {
   private readonly defaultOptions = DEFAULT_DOWNLOAD_OPTIONS
-
-  private checkCors(url: string, options: DownloadOptions): Promise<boolean> {
-    return checkRemoteCors(url, options)
-  }
 
   private downloadWithProgress(
     url: string,
@@ -53,10 +49,8 @@ export class FileDownloader {
 
   private handleRemoteUrl(url: string, name: string, options: DownloadOptions) {
     return downloadRemoteUrl(url, name, options, {
-      checkCors: (remoteUrl, remoteOptions) =>
-        this.checkCors(remoteUrl, remoteOptions),
-      downloadWithProgress: (remoteUrl, remoteName, remoteOptions) =>
-        this.downloadWithProgress(remoteUrl, remoteName, remoteOptions),
+      checkCors: checkRemoteCors,
+      downloadWithProgress: this.downloadWithProgress.bind(this),
     })
   }
 
@@ -71,34 +65,27 @@ export class FileDownloader {
     if (emitStart) {
       options.onStart?.()
     }
+
     const normalizedBlob = isString(blob) ? blob : addBom(blob, options)
 
-    if (!isString(normalizedBlob) && options.preferFileSystemAccess) {
+    const saveWithAnchor = () =>
+      saveWithDownloadAttribute(
+        normalizedBlob,
+        finalName,
+        options,
+        (url, filename, remoteOptions) =>
+          this.handleRemoteUrl(url, filename, remoteOptions),
+      )
+
+    if (!isString(normalizedBlob) && options.preferFileSystemAccess === true) {
       return saveBlobWithFileSystemAccess(
         normalizedBlob,
         finalName,
         options,
-      ).then(saved => {
-        if (saved) {
-          return
-        }
-        return saveWithDownloadAttribute(
-          normalizedBlob,
-          finalName,
-          options,
-          (url, filename, remoteOptions) =>
-            this.handleRemoteUrl(url, filename, remoteOptions),
-        )
-      })
+      ).then(saved => (saved ? undefined : saveWithAnchor()))
     }
 
-    return saveWithDownloadAttribute(
-      normalizedBlob,
-      finalName,
-      options,
-      (url, filename, remoteOptions) =>
-        this.handleRemoteUrl(url, filename, remoteOptions),
-    )
+    return saveWithAnchor()
   }
 
   /**
@@ -112,10 +99,11 @@ export class FileDownloader {
     blob: string | Blob,
     name?: string,
     options: DownloadOptions = {},
-  ): void {
+  ) {
     const mergedOptions = { ...this.defaultOptions, ...options }
     const reportError = (error: unknown) =>
       reportDownloadError(error, mergedOptions)
+
     try {
       this.saveBlob(blob, name ?? '', mergedOptions)?.catch(reportError)
     } catch (error) {
@@ -130,13 +118,10 @@ export class FileDownloader {
    * @param filename - Suggested filename for the download.
    * @param options - Text MIME type and download behavior options.
    */
-  public saveText(
-    text: string,
-    filename: string,
-    options?: SaveTextOptions,
-  ): void {
-    const mimeType = options?.mimeType || DEFAULT_TEXT_MIME
+  public saveText(text: string, filename: string, options?: SaveTextOptions) {
+    const mimeType = (options?.mimeType ?? '') || DEFAULT_TEXT_MIME
     const blob = new Blob([text], { type: mimeType })
+
     this.save(blob, filename, { ...options, autoBom: true })
   }
 
@@ -147,23 +132,23 @@ export class FileDownloader {
    * @param filename - Suggested filename for the download.
    * @param options - JSON formatting and download behavior options.
    */
-  public saveJSON(
-    data: unknown,
-    filename: string,
-    options?: SaveJSONOptions,
-  ): void {
+  public saveJSON(data: unknown, filename: string, options?: SaveJSONOptions) {
     let text: string
+
     try {
       const serializedData = JSON.stringify(data, null, options?.space)
+
       if (typeof serializedData !== 'string') {
         throw new TypeError('Failed to serialize data as JSON')
       }
+
       text = serializedData
     } catch (error) {
       throw reportDownloadError(error, options ?? {})
     }
 
     const blob = new Blob([text], { type: DEFAULT_JSON_MIME })
+
     this.save(blob, filename, { ...options, autoBom: true })
   }
 
@@ -178,12 +163,14 @@ export class FileDownloader {
     canvas: HTMLCanvasElement,
     filename: string,
     options?: SaveCanvasOptions,
-  ): void {
-    let conversionFinished = false
+  ) {
+    const conversion = { finished: false }
+
     try {
       canvas.toBlob(
         blob => {
-          conversionFinished = true
+          conversion.finished = true
+
           if (blob) {
             try {
               this.save(blob, filename, options)
@@ -197,13 +184,14 @@ export class FileDownloader {
             )
           }
         },
-        options?.type || DEFAULT_IMAGE_TYPE,
+        (options?.type ?? '') || DEFAULT_IMAGE_TYPE,
         options?.quality ?? DEFAULT_IMAGE_QUALITY,
       )
     } catch (error) {
-      if (!conversionFinished) {
+      if (!conversion.finished) {
         reportDownloadError(error, options ?? {})
       }
+
       throw error
     }
   }
@@ -225,7 +213,7 @@ export class FileDownloader {
     blob: string | Blob,
     name?: string,
     options: DownloadOptions = {},
-  ): Promise<void> {
+  ) {
     return new Promise<void>((resolve, reject) => {
       let settled = false
       const rejectOnce = (error: unknown) => {
@@ -250,11 +238,11 @@ export class FileDownloader {
       const wrappedOptions: DownloadOptions = {
         ...options,
         // Nonterminal callback errors must propagate to the active transport.
-        onComplete: () => {
+        onComplete() {
           invokeCallback(() => options.onComplete?.())
           resolveOnce()
         },
-        onError: error => {
+        onError(error) {
           rejectOnce(error)
           invokeCallback(() => options.onError?.(error))
         },

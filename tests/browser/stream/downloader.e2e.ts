@@ -1,35 +1,37 @@
 import { expect, test } from '@playwright/test'
-import { loadPackage, type BrowserWindow } from './package'
+import { loadPackage, type BrowserWindow } from '../package'
 
-test.beforeEach(async ({ page }) => {
-  await loadPackage(page)
-})
+declare const window: BrowserWindow
+
+test.beforeEach(loadPackage)
 
 for (const cancellation of ['abort', 'timeout'] as const) {
   test(`honors ${cancellation} while an iterator keeps yielding ready chunks`, async ({
     page,
   }) => {
     const outcome = await page.evaluate(async mode => {
-      const browserWindow = window as unknown as BrowserWindow
       let produced = 0
       let cancelled = false
       let completed = false
       const errors: string[] = []
       const controller = new AbortController()
+
       async function* generate(): AsyncGenerator<Uint8Array> {
         try {
           while (produced < 200_000) {
             produced += 1
-            yield new Uint8Array(0)
+            yield Promise.resolve(new Uint8Array(0))
           }
         } finally {
           cancelled = true
         }
       }
+
       const timer =
         mode === 'abort' ? setTimeout(() => controller.abort(), 0) : null
+
       try {
-        const result = await browserWindow.tinysaverStream
+        const result = await window.tinysaverStream
           .saveStream(generate(), 'ready.bin', {
             disableClick: true,
             signal: controller.signal,
@@ -46,7 +48,14 @@ for (const cancellation of ['abort', 'timeout'] as const) {
             (error: unknown) =>
               error instanceof Error ? error.name : String(error),
           )
-        return { cancelled, completed, errors, produced, result }
+
+        return {
+          cancelled,
+          completed,
+          errors,
+          produced,
+          result,
+        }
       } finally {
         if (timer !== null) {
           clearTimeout(timer)
@@ -68,32 +77,40 @@ test('saves a Response from a same-origin iframe with its metadata', async ({
   page,
 }) => {
   const outcome = await page.evaluate(async () => {
-    const browserWindow = window as unknown as BrowserWindow
     const iframe = document.createElement('iframe')
+
     document.body.append(iframe)
-    const frameWindow = iframe.contentWindow as Window & typeof globalThis
+    const frameWindow = iframe.contentDocument?.defaultView
+
+    if (!frameWindow) {
+      throw new Error('Missing iframe window')
+    }
+
     const response = new frameWindow.Response('frame content', {
       headers: {
         'content-type': 'text/plain;charset=utf-8',
         'content-length': '13',
       },
     })
-    const createObjectURL = URL.createObjectURL
+    const createObjectURL = URL.createObjectURL.bind(URL)
     let savedBlob: Blob | undefined
     const progress: number[][] = []
+
     URL.createObjectURL = blob => {
       if (blob instanceof Blob) {
         savedBlob = blob
       }
+
       return createObjectURL(blob)
     }
 
     try {
-      await browserWindow.tinysaverStream.saveStream(response, 'frame.txt', {
+      await window.tinysaverStream.saveStream(response, 'frame.txt', {
         disableClick: true,
         revokeTimeout: 0,
         onProgress: (loaded, total) => progress.push([loaded, total]),
       })
+
       return {
         isCurrentResponse: response instanceof Response,
         mimeType: savedBlob?.type,
@@ -118,15 +135,20 @@ test('reports an iframe Response without a body through the error lifecycle', as
   page,
 }) => {
   const outcome = await page.evaluate(async () => {
-    const browserWindow = window as unknown as BrowserWindow
     const iframe = document.createElement('iframe')
+
     document.body.append(iframe)
-    const frameWindow = iframe.contentWindow as Window & typeof globalThis
+    const frameWindow = iframe.contentDocument?.defaultView
+
+    if (!frameWindow) {
+      throw new Error('Missing iframe window')
+    }
+
     const errors: string[] = []
     const phases: string[] = []
 
     try {
-      const result = await browserWindow.tinysaverStream
+      const result = await window.tinysaverStream
         .saveStream(new frameWindow.Response(null), 'empty.bin', {
           onError: error => errors.push(error.message),
           onPhaseChange: phase => phases.push(phase),
@@ -136,7 +158,12 @@ test('reports an iframe Response without a body through the error lifecycle', as
           (error: unknown) =>
             error instanceof Error ? error.message : String(error),
         )
-      return { result, errors, phases }
+
+      return {
+        result,
+        errors,
+        phases,
+      }
     } finally {
       iframe.remove()
     }

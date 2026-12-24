@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FileDownloader } from '../src/downloader'
-import type { FileSystemWritable } from '../src/downloader/file-system-access'
-import { StreamDownloader } from '../src/stream'
-import type { DownloadOptions } from '../src/types'
+import { describe, expect, it, vi } from 'vitest'
+import { FileDownloader } from '../../src/downloader/file'
+import type { FileSystemWritable } from '../../src/fs/access'
+import { StreamDownloader } from '../../src/stream'
+import type { DownloadOptions } from '../../src/types'
+import { mockSaveFilePicker } from '../helpers/fs'
 
 const abortCancellation = {
   reason: 'abort',
@@ -30,18 +31,18 @@ function saveSource(source: 'Blob' | 'stream', options: DownloadOptions) {
 }
 
 function createPendingDestination() {
-  let settleClose: (error?: Error) => void = () => {}
+  const settleClose = vi.fn<(error?: Error) => void>()
   const pendingClose = new Promise<void>((resolve, reject) => {
-    settleClose = error => {
+    settleClose.mockImplementation(error => {
       if (error) {
         reject(error)
       } else {
         resolve()
       }
-    }
+    })
   })
-  const commit = vi.fn()
-  const close = vi.fn(async () => {
+  const commit = vi.fn<() => void>()
+  const close = vi.fn<() => Promise<void>>(async () => {
     await pendingClose
     commit()
   })
@@ -50,18 +51,24 @@ function createPendingDestination() {
     close,
   }).getWriter()
   const closed = writer.closed.catch(() => null)
-  const abort = vi.fn((reason?: unknown) => writer.abort(reason))
+  const abort = vi.fn<(reason?: unknown) => Promise<void>>((reason?: unknown) =>
+    writer.abort(reason),
+  )
   const writable: FileSystemWritable = {
     abort,
     close: () => writer.close(),
     write: data => writer.write(data),
   }
-  Object.defineProperty(window, 'showSaveFilePicker', {
-    configurable: true,
-    value: async () => ({ createWritable: async () => writable }),
-  })
 
-  return { abort, close, closed, commit, settleClose }
+  mockSaveFilePicker(writable)
+
+  return {
+    abort,
+    close,
+    closed,
+    commit,
+    settleClose,
+  }
 }
 
 describe.each([
@@ -78,20 +85,17 @@ describe.each([
 ] as const)(
   '$source commit boundary',
   ({ source, savingPhases, cancellations }) => {
-    afterEach(() => {
-      delete window.showSaveFilePicker
-      vi.useRealTimers()
-    })
-
     it.each(cancellations)(
       'waits for the commit when $reason occurs during close',
-      async ({ interrupt, timeout }) => {
+      async scenario => {
+        const { timeout } = scenario
+
         vi.useFakeTimers()
         const destination = createPendingDestination()
         const controller = new AbortController()
-        const onComplete = vi.fn()
-        const onError = vi.fn()
-        const settled = vi.fn()
+        const onComplete = vi.fn<() => void>()
+        const onError = vi.fn<(error: Error) => void>()
+        const settled = vi.fn<() => void>()
         const phases: string[] = []
         const result = saveSource(source, {
           preferFileSystemAccess: true,
@@ -101,10 +105,11 @@ describe.each([
           onError,
           onPhaseChange: phase => phases.push(phase),
         }).then(settled, settled)
+
         await vi.advanceTimersByTimeAsync(0)
         expect(destination.close).toHaveBeenCalledTimes(1)
 
-        interrupt(controller)
+        scenario.interrupt(controller)
         await vi.advanceTimersByTimeAsync(5)
 
         expect({
@@ -147,8 +152,8 @@ describe.each([
       const destination = createPendingDestination()
       const controller = new AbortController()
       const error = new Error('Commit failed')
-      const onComplete = vi.fn()
-      const onError = vi.fn()
+      const onComplete = vi.fn<() => void>()
+      const onError = vi.fn<(error: Error) => void>()
       const phases: string[] = []
       const result = saveSource(source, {
         preferFileSystemAccess: true,
@@ -157,6 +162,7 @@ describe.each([
         onError,
         onPhaseChange: phase => phases.push(phase),
       }).catch((error_: unknown) => error_)
+
       await vi.advanceTimersByTimeAsync(0)
       expect(destination.close).toHaveBeenCalledTimes(1)
 

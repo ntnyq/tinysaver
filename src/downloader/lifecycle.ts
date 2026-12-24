@@ -1,5 +1,5 @@
+import { toError } from '../shared/abort'
 import type { DownloadOptions } from '../types'
-import { toError } from './abort'
 
 /**
  * Reports a workflow failure without replacing it with a notification error.
@@ -15,6 +15,7 @@ export function reportDownloadError(
   options: DownloadOptions,
 ): Error {
   const typedError = toError(error)
+
   try {
     options.onPhaseChange?.(
       typedError.name === 'AbortError' ? 'aborted' : 'error',
@@ -22,10 +23,12 @@ export function reportDownloadError(
   } catch {
     // Failure notifications are best-effort; preserve the original error.
   }
+
   try {
     options.onError?.(typedError)
   } catch {
     // An error observer must not hide the failure it is reporting.
   }
+
   return typedError
 }
