@@ -389,6 +389,40 @@ test('downloads a CORS URL without opening a file picker', async ({ page }) => {
   ).toBe(0)
 })
 
+test('skips HEAD for a server that only allows GET', async ({ page }) => {
+  const methods: string[] = []
+  await page.route('https://files.example/export', async route => {
+    const method = route.request().method()
+    methods.push(method)
+    await route.fulfill({
+      status: method === 'GET' ? 200 : 405,
+      body: method === 'GET' ? 'hello' : '',
+      headers: { 'access-control-allow-origin': '*' },
+    })
+  })
+
+  const downloadPromise = page.waitForEvent('download')
+  const result = await page.evaluate(async () => {
+    const phases: string[] = []
+    let received = 0
+    const { tinysaver } = window as unknown as BrowserWindow
+    await tinysaver.saveAsAsync('https://files.example/export', 'report.txt', {
+      skipHead: true,
+      onProgress: loaded => {
+        received = loaded
+      },
+      onPhaseChange: phase => phases.push(phase),
+    })
+    return { phases, received }
+  })
+
+  expect(methods).toEqual(['GET'])
+  expect(result.phases).toEqual(['downloading', 'saving', 'completed'])
+  expect(result.received).toBe(5)
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('report.txt')
+})
+
 test('authenticates both the CORS probe and GET download', async ({ page }) => {
   const requests: Array<{
     method: string

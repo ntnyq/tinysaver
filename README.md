@@ -126,6 +126,12 @@ saveAs(
 <details>
 <summary>Remote request options and timeout scope</summary>
 
+If a cross-origin server allows CORS GET requests but rejects HEAD (for example,
+with HTTP 405), pass `{ skipHead: true }` to download directly with GET. This
+skips the `probing` phase and preserves the requested filename and progress
+callbacks. GET failures follow the download error path without opening a new tab.
+By default, a failed HEAD probe opens the URL in a new tab.
+
 For cross-origin URL downloads, `fetchOptions.headers` and
 `fetchOptions.credentials: 'include'` apply to both the HEAD probe and the GET
 transfer. Other fetch options only affect the probe. If CORS is unavailable,

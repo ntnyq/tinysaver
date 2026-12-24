@@ -94,6 +94,13 @@ export interface DownloadOptions {
    */
   signal?: AbortSignal
   /**
+   * Skip the HEAD probe and download cross-origin URLs directly with GET.
+   * GET must support CORS. Failures are reported without opening a new tab.
+   *
+   * @default false
+   */
+  skipHead?: boolean
+  /**
    * Fetch options used when probing remote URL CORS capability.
    * Headers and `credentials: 'include'` also apply to the cross-origin GET
    * download. Other fetch options only affect the probe; anchor navigation

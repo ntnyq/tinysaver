@@ -58,5 +58,6 @@ export const DEFAULT_DOWNLOAD_OPTIONS: DefaultDownloadOptions = {
   clickDelay: 0,
   openInNewTab: false,
   disableClick: false,
+  skipHead: false,
   preferFileSystemAccess: false,
 }

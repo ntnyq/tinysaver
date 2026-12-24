@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FileDownloader } from '../src/downloader'
 import { downloadWithProgress } from '../src/downloader/remote'
 
 class MockRequest {
@@ -34,6 +35,27 @@ function createRequest(status = 200) {
 describe('remote transfer', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('reports a failed direct GET when HEAD is skipped', async () => {
+    const probe = vi.fn().mockResolvedValue(new Response(null, { status: 405 }))
+    vi.stubGlobal('fetch', probe)
+    const request = createRequest(403)
+    request.send = () => request.onload?.()
+    const onError = vi.fn()
+    const onComplete = vi.fn()
+
+    await expect(
+      new FileDownloader().saveAsync('https://files.example/export', 'a.txt', {
+        skipHead: true,
+        onError,
+        onComplete,
+      }),
+    ).rejects.toThrow('Failed to download')
+
+    expect(probe).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onComplete).not.toHaveBeenCalled()
   })
 
   it.each<{ kind: string; headers: HeadersInit }>([

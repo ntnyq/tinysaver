@@ -171,9 +171,13 @@ export async function downloadRemoteUrl(
       throw createAbortError()
     }
 
-    requestOptions.onPhaseChange?.('probing')
-    const isCorsEnabled = await dependencies.checkCors(url, requestOptions)
-    if (isCorsEnabled) {
+    let useGet = requestOptions.skipHead
+    if (!useGet) {
+      requestOptions.onPhaseChange?.('probing')
+      useGet = await dependencies.checkCors(url, requestOptions)
+    }
+
+    if (useGet) {
       requestOptions.onPhaseChange?.('downloading')
       await dependencies.downloadWithProgress(url, name, requestOptions)
     } else {
