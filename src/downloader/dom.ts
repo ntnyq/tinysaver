@@ -137,6 +137,7 @@ export async function clickUrlAnchor(
  * @param downloadRemoteUrl - Remote URL workflow used for cross-origin sources.
  * @returns The pending save, or `undefined` for synchronous completion.
  * Remote failures are reported through the remote workflow's callbacks.
+ * @throws A TypeError for JavaScript URLs.
  * @throws An `AbortError` if the signal is already aborted.
  */
 export function saveWithDownloadAttribute(
@@ -151,6 +152,11 @@ export function saveWithDownloadAttribute(
 
   if (isString(source)) {
     anchor.href = source
+
+    // Check the browser-normalized scheme before any navigation fallback.
+    if (anchor.protocol === 'javascript:') {
+      throw new TypeError('JavaScript URLs cannot be downloaded')
+    }
 
     // Data URLs have opaque origins but already contain the download bytes.
     if (anchor.protocol !== 'data:' && anchor.origin !== location.origin) {

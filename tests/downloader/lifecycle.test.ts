@@ -5,6 +5,20 @@ import { createWriter, mockSaveFilePicker } from '../helpers/fs'
 import { createCorsResponse, createRequest } from '../helpers/xhr'
 
 describe('save lifecycle', () => {
+  it('reports errors even when the thrown value cannot be stringified', async () => {
+    const onError = vi.fn<(error: Error) => void>()
+
+    await expect(
+      new FileDownloader().saveAsync(new Blob(), 'a.txt', {
+        onStart() {
+          throw Object.create(null)
+        },
+        onError,
+      }),
+    ).rejects.toBeInstanceOf(Error)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error))
+  })
+
   it('reports cancellation after canvas conversion without escaping the callback', async () => {
     const canvas = document.createElement('canvas')
     const controller = new AbortController()

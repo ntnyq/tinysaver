@@ -4,6 +4,19 @@ import { addBom } from '../../src/shared/blob'
 import { mockSaveFilePicker } from '../helpers/fs'
 
 describe('Blob normalization', () => {
+  it.each([
+    ['text/plain; charset="UTF-8"', 4],
+    ['image/svg+xml; title="a;b"; charset=utf-8', 4],
+    ['text/plain; charset=utf-8x', 1],
+    ['text/plain; x-charset=utf-8', 1],
+    ['text/plain; title="a;charset=utf-8;b"', 1],
+    ['application/json; charset=utf-8', 1],
+  ] as const)('checks the charset parameter of %s', (type, size) => {
+    const blob = new Blob(['a'], { type })
+
+    expect(addBom(blob, { autoBom: true }).size).toBe(size)
+  })
+
   it('should add BOM only when requested', async () => {
     const blob = new Blob(['hello'], { type: 'text/plain;charset=utf-8' })
     const withBom = addBom(blob, { autoBom: true })

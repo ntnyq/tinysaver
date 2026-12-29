@@ -499,6 +499,8 @@ Save HTML canvas as an image file.
 ### 🌊 `saveStream(source, filename, options?)`
 
 Save stream data (`ReadableStream`, `Response`, `AsyncIterable`) as a file.
+Pass an unused, unlocked response body. To save only the remaining bytes after
+a partial read, release the reader and pass the stream directly.
 Import it from `tinysaver/stream`. The Blob fallback buffer is limited to
 256 MiB by default.
 

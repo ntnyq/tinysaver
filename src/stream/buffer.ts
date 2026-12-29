@@ -36,14 +36,14 @@ function createBufferLimitError(maxBufferBytes: number): RangeError {
 /**
  * Buffers a stream for browsers or callers using the anchor download path.
  *
- * @param readableStream - Byte stream to consume.
+ * @param reader - Reader reserved for this save.
  * @param resolvedSource - MIME type and expected size from the source.
  * @param downloadOptions - Buffer limit, cancellation, and progress settings.
  * @returns A Blob containing the bytes read from the stream.
  * @throws A TypeError for an invalid limit or a RangeError if it is exceeded.
  */
 export async function createBufferedBlob(
-  readableStream: ReadableStream<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
   resolvedSource: ResolvedStreamSource,
   downloadOptions: SaveStreamOptions,
 ): Promise<Blob> {
@@ -55,11 +55,7 @@ export async function createBufferedBlob(
   }
 
   if (resolvedSource.expectedBytes > maxBufferBytes) {
-    const error = createBufferLimitError(maxBufferBytes)
-
-    readableStream.cancel(error).catch(() => null)
-
-    throw error
+    throw createBufferLimitError(maxBufferBytes)
   }
 
   const chunks: BlobPart[] = []
@@ -70,7 +66,7 @@ export async function createBufferedBlob(
   }
 
   await consumeStream(
-    readableStream,
+    reader,
     downloadOptions,
     resolvedSource.expectedBytes,
     chunk => {

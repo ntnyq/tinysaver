@@ -7,7 +7,7 @@ import { openFileDestination } from './access'
 /**
  * Writes stream chunks directly through the File System Access API when preferred.
  *
- * @param stream - Byte stream to consume sequentially.
+ * @param reader - Reader reserved for sequential writes.
  * @param name - Suggested filename shown by the browser picker.
  * @param options - Download options controlling API preference and callbacks.
  * @param expectedBytes - Expected byte count used for progress reporting.
@@ -17,7 +17,7 @@ import { openFileDestination } from './access'
  * reporting progress, or closing the destination.
  */
 export async function saveStreamWithFileSystemAccess(
-  stream: ReadableStream<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
   name: string,
   options: SaveStreamOptions,
   expectedBytes: number,
@@ -40,7 +40,7 @@ export async function saveStreamWithFileSystemAccess(
       await waitWithSignal(writable.write(bom), options.signal)
     }
 
-    await consumeStream(stream, options, expectedBytes, chunk =>
+    await consumeStream(reader, options, expectedBytes, chunk =>
       writable.write(new Uint8Array(chunk)),
     )
 

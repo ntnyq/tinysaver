@@ -91,26 +91,31 @@ export function waitWithSignal<Value>(
  * Normalizes an unknown thrown value into an `Error` instance.
  *
  * @param error - Value caught at a browser or stream boundary.
- * @returns The original error or an error containing its string representation.
+ * @returns The original error or a safe description of the thrown value.
  */
 export function toError(error: unknown): Error {
-  if (error instanceof Error) {
-    return error
-  }
-
-  // Errors from other windows can fail instanceof. Preserve their names so
-  // AbortError still maps to the aborted phase.
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const normalizedError = new Error(String(error.message))
-
-    if ('name' in error && typeof error.name === 'string') {
-      normalizedError.name = error.name
+  try {
+    if (error instanceof Error) {
+      return error
     }
 
-    return normalizedError
-  }
+    // Errors from other windows can fail instanceof. Preserve their names so
+    // AbortError still maps to the aborted phase.
+    if (typeof error === 'object' && error !== null && 'message' in error) {
+      const normalizedError = new Error(String(error.message))
 
-  return new Error(String(error))
+      if ('name' in error && typeof error.name === 'string') {
+        normalizedError.name = error.name
+      }
+
+      return normalizedError
+    }
+
+    return new Error(String(error))
+  } catch {
+    // Property access and string conversion can themselves throw.
+    return new Error('Unknown download error')
+  }
 }
 
 /**

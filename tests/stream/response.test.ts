@@ -2,6 +2,68 @@ import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import { assert, describe, expect, it, vi } from 'vitest'
 import { StreamDownloader } from '../../src/stream'
+import { mockSaveFilePicker } from '../helpers/fs'
+
+describe('response ownership', () => {
+  it('rejects a consumed response before opening a destination', async () => {
+    const picker = mockSaveFilePicker()
+    const response = new Response('hello')
+
+    await response.text()
+    await expect(
+      new StreamDownloader().saveStream(response, 'data.txt', {
+        preferFileSystemAccess: true,
+      }),
+    ).rejects.toThrow('Response body is not readable')
+    expect(picker).not.toHaveBeenCalled()
+  })
+
+  it('keeps unread bytes available after rejecting a partially read response', async () => {
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1]))
+          controller.enqueue(new Uint8Array([2]))
+          controller.close()
+        },
+      }),
+    )
+    const body = response.body
+
+    assert(body)
+    const reader = body.getReader()
+
+    await reader.read()
+    reader.releaseLock()
+    await expect(
+      new StreamDownloader().saveStream(response, 'data.bin', {
+        disableClick: true,
+      }),
+    ).rejects.toThrow('Response body is not readable')
+    const remaining = body.getReader()
+
+    await expect(remaining.read()).resolves.toMatchObject({
+      value: new Uint8Array([2]),
+    })
+    remaining.releaseLock()
+  })
+
+  it('reserves the body before opening the picker and releases it after saving', async () => {
+    const picker = mockSaveFilePicker()
+    const response = new Response('hello')
+    const downloader = new StreamDownloader()
+    const options = { preferFileSystemAccess: true }
+    const first = downloader.saveStream(response, 'first.txt', options)
+
+    expect(response.body?.locked).toBe(true)
+    await expect(
+      downloader.saveStream(response, 'second.txt', options),
+    ).rejects.toThrow('Response body is not readable')
+    await first
+    expect(picker).toHaveBeenCalledTimes(1)
+    expect(response.body?.locked).toBe(false)
+  })
+})
 
 async function withCompressedResponse(
   content: string,

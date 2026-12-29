@@ -27,6 +27,17 @@ describe('StreamDownloader', () => {
     expect(blob.type).toBe('text/plain')
   })
 
+  it('releases the buffered source before the completion callback', async () => {
+    const stream = createStream()
+    const onComplete = vi.fn<() => boolean>(() => stream.locked)
+
+    await new StreamDownloader().saveStream(stream, 'file.bin', {
+      disableClick: true,
+      onComplete,
+    })
+    expect(onComplete).toHaveReturnedWith(false)
+  })
+
   it('should emit one lifecycle and report response content length', async () => {
     const downloader = new StreamDownloader()
     const onStart = vi.fn<() => void>()

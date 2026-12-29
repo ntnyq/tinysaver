@@ -3,6 +3,22 @@ import { FileDownloader } from '../../src/downloader/file'
 import { observeResult } from '../helpers/async'
 
 describe('download links', () => {
+  it('rejects JavaScript URLs before navigation', async () => {
+    const click = vi
+      .spyOn(HTMLElement.prototype, 'dispatchEvent')
+      .mockReturnValue(true)
+    const onError = vi.fn<(error: Error) => void>()
+
+    await expect(
+      new FileDownloader().saveAsync(' JavaScript:void(0)', 'file', {
+        navigateDirectly: true,
+        onError,
+      }),
+    ).rejects.toThrow('JavaScript URLs cannot be downloaded')
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(TypeError))
+    expect(click).not.toHaveBeenCalled()
+  })
+
   it('should open a Blob in a new tab without forcing a download', () => {
     const downloader = new FileDownloader()
     const createElement = vi.spyOn(document, 'createElement')

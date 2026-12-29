@@ -27,26 +27,23 @@ function withoutStreamCallbacks(options: DownloadOptions): DownloadOptions {
 }
 
 /**
- * Cancels an unlocked source and reports failures once.
+ * Cancels the active reader and reports failures once.
  *
  * @param cause - Failure to propagate to the caller.
- * @param readableStream - Source, if stream creation succeeded.
+ * @param reader - Reader acquired by this save, if available.
  * @param streamOptions - Observers for the stream workflow.
  * @param delegatedSave - Whether saveAsync already handles error reporting.
  * @returns The normalized failure used to reject the stream save.
  */
 function handleStreamFailure(
   cause: unknown,
-  readableStream: ReadableStream<Uint8Array> | undefined,
+  reader: ReadableStreamDefaultReader<Uint8Array> | undefined,
   streamOptions: SaveStreamOptions,
   delegatedSave: boolean,
 ) {
   const typedError = toError(cause)
 
-  // A locked stream can only be cancelled through its active reader.
-  if (readableStream && !readableStream.locked) {
-    readableStream.cancel(typedError).catch(() => null)
-  }
+  reader?.cancel(typedError).catch(() => null)
 
   if (!delegatedSave) {
     reportDownloadError(typedError, streamOptions)
@@ -101,7 +98,7 @@ export class StreamDownloader extends FileDownloader {
       ...(signal ? { signal } : {}),
     }
     let delegatedSave = false
-    let readableStream: ReadableStream<Uint8Array> | undefined
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
 
     try {
       const resolvedSource = resolveStreamSource(source, options)
@@ -111,14 +108,16 @@ export class StreamDownloader extends FileDownloader {
       }
 
       streamOptions.mimeType = resolvedSource.mimeType
-      readableStream = toReadableStream(resolvedSource.source)
+      // Reserve the source before callbacks or a pending picker can yield
+      // control to another consumer of the same stream.
+      reader = toReadableStream(resolvedSource.source).getReader()
       streamOptions.onStart?.()
       streamOptions.onPhaseChange?.(DOWNLOAD_PHASE.downloading)
 
       throwIfAborted(signal)
 
       const saved = await saveStreamWithFileSystemAccess(
-        readableStream,
+        reader,
         filename,
         streamOptions,
         resolvedSource.expectedBytes,
@@ -126,10 +125,14 @@ export class StreamDownloader extends FileDownloader {
 
       if (!saved) {
         const blob = await createBufferedBlob(
-          readableStream,
+          reader,
           resolvedSource,
           streamOptions,
         )
+
+        // The buffered save no longer needs the source, even for delayed clicks.
+        reader.releaseLock()
+        reader = undefined
 
         // saveAsync reports failures even if setup throws synchronously.
         delegatedSave = true
@@ -144,13 +147,9 @@ export class StreamDownloader extends FileDownloader {
 
       streamOptions.onPhaseChange?.(DOWNLOAD_PHASE.completed)
     } catch (error) {
-      throw handleStreamFailure(
-        error,
-        readableStream,
-        streamOptions,
-        delegatedSave,
-      )
+      throw handleStreamFailure(error, reader, streamOptions, delegatedSave)
     } finally {
+      reader?.releaseLock()
       cleanup()
     }
 

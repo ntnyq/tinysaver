@@ -260,6 +260,7 @@ export async function downloadRemoteUrl(
     if (useGet !== true) {
       requestOptions.onPhaseChange?.(DOWNLOAD_PHASE.probing)
       useGet = await dependencies.checkCors(url, requestOptions)
+      throwIfAborted(signal)
     }
 
     if (useGet) {

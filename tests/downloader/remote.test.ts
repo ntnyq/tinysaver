@@ -5,6 +5,32 @@ import { mockSaveFilePicker } from '../helpers/fs'
 import { createCorsResponse, createRequest } from '../helpers/xhr'
 
 describe('remote transfer', () => {
+  it.each([true, false])(
+    'honors cancellation as HEAD resolves to %s',
+    async ok => {
+      const controller = new AbortController()
+      const phases: string[] = []
+
+      vi.spyOn(remote, 'checkCors').mockImplementation(() => {
+        controller.abort()
+
+        return Promise.resolve(ok)
+      })
+      await expect(
+        new FileDownloader().saveAsync(
+          'https://files.example/export',
+          'a.txt',
+          {
+            signal: controller.signal,
+            disableClick: true,
+            onPhaseChange: phase => phases.push(phase),
+          },
+        ),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+      expect(phases).toStrictEqual(['probing', 'aborted'])
+    },
+  )
+
   it.each([403, 500])(
     'reports HTTP %s on a direct GET when HEAD is skipped',
     async status => {

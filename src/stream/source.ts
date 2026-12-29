@@ -1,8 +1,4 @@
-import {
-  createAbortError,
-  throwIfAborted,
-  waitWithSignal,
-} from '../shared/abort'
+import { throwIfAborted, waitWithSignal } from '../shared/abort'
 import type {
   DownloadOptions,
   DownloadStreamSource,
@@ -65,11 +61,23 @@ function getExpectedBytes(response: Response): number {
 }
 
 /**
+ * Rejects used responses before any destination can be opened.
+ *
+ * @param response - Response intended to supply the entire file.
+ * @returns The unread body, or null if unavailable.
+ */
+function getUnreadBody(response: Response) {
+  const body = response.body
+
+  return response.bodyUsed || body?.locked === true ? null : body
+}
+
+/**
  * Resolves readable content and metadata from any supported stream source.
  *
  * @param source - Stream, response, or asynchronous byte iterable.
  * @param options - Options that can override the detected MIME type.
- * @returns Resolved source metadata, or `null` for a response without a body.
+ * @returns Resolved source metadata, or `null` for an unavailable or already used body.
  */
 export function resolveStreamSource(
   source: DownloadStreamSource,
@@ -86,12 +94,14 @@ export function resolveStreamSource(
     }
   }
 
-  if (!source.body) {
+  const body = getUnreadBody(source)
+
+  if (!body) {
     return null
   }
 
   return {
-    source: source.body,
+    source: body,
     expectedBytes: getExpectedBytes(source),
     mimeType:
       mimeType ||
@@ -157,7 +167,7 @@ export function toReadableStream(
 /**
  * Consumes a byte stream sequentially with cancellation and progress reporting.
  *
- * @param stream - Native byte stream to consume.
+ * @param reader - Reader held by the save workflow.
  * @param options - Signal and progress callback options.
  * @param expectedBytes - Expected total byte count, or zero when unknown.
  * @param write - Sequential destination invoked for every chunk.
@@ -165,74 +175,48 @@ export function toReadableStream(
  * source, destination, callback, or cancellation errors.
  */
 export async function consumeStream(
-  stream: ReadableStream<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
   options: DownloadOptions,
   expectedBytes: number,
   write: (chunk: Uint8Array) => Promise<void> | void,
 ) {
-  const reader = stream.getReader()
   const signal = options.signal
   let loadedBytes = 0
   let taskStartedAt = performance.now()
 
-  /**
-   * Requests cancellation without waiting for source cleanup.
-   */
-  const abortStream = () => {
-    // A source's cancel hook can remain pending indefinitely.
-    reader.cancel(createAbortError()).catch(() => null)
-  }
-
-  signal?.addEventListener('abort', abortStream, { once: true })
-
-  try {
-    if (signal?.aborted === true) {
-      abortStream()
-
-      throw createAbortError()
-    }
-
-    for (;;) {
-      // Sequential reads and writes preserve backpressure and bounded memory.
-      // oxlint-disable-next-line no-await-in-loop
-      const { done, value } = await waitWithSignal(reader.read(), signal)
-
-      // Cancelling a pending read can resolve it with done set to true. Check
-      // the signal before treating that result as end of input.
-      throwIfAborted(signal)
-
-      if (done) {
-        return
-      }
-
-      // oxlint-disable-next-line no-await-in-loop
-      await waitWithSignal(Promise.resolve(write(value)), signal)
-
-      throwIfAborted(signal)
-
-      loadedBytes += value.byteLength
-      options.onProgress?.(loadedBytes, expectedBytes)
-
-      if (performance.now() - taskStartedAt >= STREAM_TASK_BUDGET_MS) {
-        // Ready reads and writes only yield microtasks. Periodically allow
-        // timers, user cancellation, and rendering to run as browser tasks.
-        // oxlint-disable-next-line no-await-in-loop
-        await waitWithSignal(
-          new Promise<void>(resolve => {
-            setTimeout(resolve, 0)
-          }),
-          signal,
-        )
-        taskStartedAt = performance.now()
-      }
-    }
-  } catch (error) {
+  for (;;) {
     throwIfAborted(signal)
-    reader.cancel(error).catch(() => null)
 
-    throw error
-  } finally {
-    signal?.removeEventListener('abort', abortStream)
-    reader.releaseLock()
+    // Sequential reads and writes preserve backpressure and bounded memory.
+    // oxlint-disable-next-line no-await-in-loop
+    const { done, value } = await waitWithSignal(reader.read(), signal)
+
+    // An abort can race with the final read resolving.
+    throwIfAborted(signal)
+
+    if (done) {
+      return
+    }
+
+    // oxlint-disable-next-line no-await-in-loop
+    await waitWithSignal(Promise.resolve(write(value)), signal)
+
+    throwIfAborted(signal)
+
+    loadedBytes += value.byteLength
+    options.onProgress?.(loadedBytes, expectedBytes)
+
+    if (performance.now() - taskStartedAt >= STREAM_TASK_BUDGET_MS) {
+      // Ready reads and writes only yield microtasks. Periodically allow
+      // timers, user cancellation, and rendering to run as browser tasks.
+      // oxlint-disable-next-line no-await-in-loop
+      await waitWithSignal(
+        new Promise<void>(resolve => {
+          setTimeout(resolve, 0)
+        }),
+        signal,
+      )
+      taskStartedAt = performance.now()
+    }
   }
 }
