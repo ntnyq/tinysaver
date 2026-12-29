@@ -66,12 +66,19 @@ async function check() {
 
   URL.revokeObjectURL(url)
   const controller = new AbortController()
-  const canceled = await saver
+  const cancellation = saver
     .saveBlob(new Blob([new Uint8Array(16 * 1024 * 1024)]), 'cancel.bin', {
       signal: controller.signal,
       onDownloadStarted: () => controller.abort('local'),
     })
     .catch((reason: unknown) => reason)
+
+  const [canceled, concurrent] = await Promise.all([
+    cancellation,
+    saver.saveBlobUrl(URL.createObjectURL(file), 'concurrent.txt', {
+      revokeObjectURL: true,
+    }),
+  ])
 
   if ('error' in second) {
     throw new Error(second.error)
@@ -83,7 +90,9 @@ async function check() {
     first.downloadId === second.downloadId ||
     text !== 'hello' ||
     canceled !== 'local' ||
-    revoked.length !== 2
+    concurrent.filename !== 'concurrent.txt' ||
+    revoked.length !== 3 ||
+    new Set(revoked).size !== 3
   ) {
     throw new Error(JSON.stringify({ first, second, text, canceled, revoked }))
   }

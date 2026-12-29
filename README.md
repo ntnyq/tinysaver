@@ -102,15 +102,6 @@ await saveStream(response, 'export.bin')
 
 ### Browser extension downloads
 
-| Import                                | Environment | When the operation finishes                              |
-| ------------------------------------- | ----------- | -------------------------------------------------------- |
-| `saveAs`                              | Web page    | Starts a save                                            |
-| `saveAsAsync`                         | Web page    | Dispatches a click or closes a File System Access writer |
-| `saveJSON`                            | Web page    | Serializes JSON and starts a save                        |
-| `saveCanvas`                          | Web page    | Converts a canvas and starts a save                      |
-| `saveBlob` from `tinysaver/webext`    | Extension   | Confirms native completion by default                    |
-| `saveBlobUrl` from `tinysaver/webext` | Extension   | Confirms native completion by default                    |
-
 The same `tinysaver` package includes a separate ESM entry for extension pages
 and background contexts with the Promise-based [Chrome Downloads API](https://developer.chrome.com/docs/extensions/reference/api/downloads)
 (Chrome 96+ with Manifest V3) or [Firefox Downloads API](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download).
@@ -122,13 +113,31 @@ Add the following permission to the extension manifest.
 }
 ```
 
-The entry checks injected `downloads`, then `globalThis.browser.downloads`, then
-`globalThis.chrome.downloads` at call time. Callback-only APIs are unsupported.
-A missing API, including one hidden by missing permissions, produces
-`UNSUPPORTED`. An invalid injected API also produces `UNSUPPORTED` without
-falling back to a global API. The library never requests permissions or falls
-back to a click. Pass an `AbortSignal` such as `controller.signal`. An invalid
-signal produces `INVALID_ARGUMENT`.
+```ts
+import { saveBlob } from 'tinysaver/webext'
+
+await saveBlob(new File(['hello'], 'hello.txt'))
+```
+
+By default, `saveBlob` and `saveBlobUrl` resolve when the browser confirms
+that the download has completed.
+
+<details>
+<summary>Web page and extension download APIs</summary>
+
+| Import                                | Environment | When the operation finishes                              |
+| ------------------------------------- | ----------- | -------------------------------------------------------- |
+| `saveAs`                              | Web page    | Starts a save                                            |
+| `saveAsAsync`                         | Web page    | Dispatches a click or closes a File System Access writer |
+| `saveJSON`                            | Web page    | Serializes JSON and starts a save                        |
+| `saveCanvas`                          | Web page    | Converts a canvas and starts a save                      |
+| `saveBlob` from `tinysaver/webext`    | Extension   | Confirms native completion by default                    |
+| `saveBlobUrl` from `tinysaver/webext` | Extension   | Confirms native completion by default                    |
+
+</details>
+
+<details>
+<summary>Saving a Blob with progress, cancellation, and error handling</summary>
 
 ```ts
 import {
@@ -168,9 +177,12 @@ try {
     throw error
   }
 }
-
-await saveBlob(new File(['hello'], 'hello.txt'))
 ```
+
+</details>
+
+<details>
+<summary>Filenames, save dialogs, and conflicts</summary>
 
 Use forward slashes for directories relative to the downloads folder. The
 suggested name defaults to `File.name` or `download`. Empty names or segments,
@@ -181,10 +193,17 @@ or use `false` to request a direct download. The default `uniquify` handles
 collisions by renaming. `overwrite` can replace files. Chrome also supports
 `prompt`, which Firefox may reject. Native failures preserve their cause.
 
+</details>
+
+<details>
+<summary>Download results, early resolution, and progress polling</summary>
+
 The default result is a `WebExtensionCompletedResult` with `status: 'completed'`,
 `downloadId` and `suggestedFilename`. Only the browser can report the actual
 basename (`filename`), potentially absolute `path` and byte `size`. These fields
-are optional. A failed metadata lookup after completion still returns success.
+are optional. If the final query fails or returns a stale in-progress record,
+the save still succeeds. A path reported with the completion event remains
+available even when the query fails.
 After a terminal event, a lookup for final metadata or an interruption reason
 waits up to one second, or the configured positive `timeout` if shorter.
 The native outcome stands even if that lookup never responds.
@@ -212,20 +231,42 @@ ignored. Both browsers omit byte updates from [change events](https://developer.
 Only `onProgress` enables progress polling, with 500 ms between queries.
 Identical byte counts are skipped and an unknown total is reported as zero.
 
+</details>
+
+<details>
+<summary>API detection, timeouts, and errors</summary>
+
+The entry checks injected `downloads`, then `globalThis.browser.downloads`, then
+`globalThis.chrome.downloads` at call time. Callback-only APIs are unsupported.
+A missing API, including one hidden by missing permissions, produces
+`UNSUPPORTED`. An invalid injected API also produces `UNSUPPORTED` without
+falling back to a global API. The library never requests permissions or falls
+back to a click. Pass an `AbortSignal` such as `controller.signal`. An invalid
+signal produces `INVALID_ARGUMENT`.
+
 The timeout starts after validation, before URL creation, and covers the save
 dialog and download. Use zero (default) to disable it. The maximum is
 2,147,483,647 ms. Invalid durations produce `INVALID_ARGUMENT`. Timeout
 (`TIMEOUT`) and signal cancellation (the original reason) request native
 cancellation, including when the ID arrives late. The browser controls the
-dialog and may finish a download before cancellation takes effect. If both
-cancellation and the status query fail, tinysaver retries the query until it
-receives a record or confirms that the download ended or was erased.
+dialog and may finish a download before cancellation takes effect.
+After the browser assigns an ID, an abort waits up to one second or the
+remaining timeout, whichever is shorter, for confirmation of completion.
+If cancellation or its status query stalls, tinysaver reports the abort
+reason and checks again. After cancellation, a failed query or an active
+record triggers another status check after 500 ms. These checks stop when
+the browser reports a terminal state or erases the record. The URL remains
+valid while the download is active. Progress callbacks stop at cancellation.
+
 `USER_CANCELED` identifies a browser-reported user cancellation. Other failures
 include `PERMISSION_DENIED` for explicit permission errors, `DOWNLOAD_FAILED`
 for startup failures, `DOWNLOAD_INTERRUPTED` with a native reason, and
 `DOWNLOAD_ERASED` for a removed download record.
 
-#### Blob URLs and Manifest V3
+</details>
+
+<details>
+<summary>Blob URLs and Manifest V3</summary>
 
 `saveBlob` owns its generated URL until the native download settles or startup
 fails. `saveBlobUrl` accepts only `blob:` URLs (`INVALID_BLOB_URL` otherwise).
@@ -259,6 +300,8 @@ document or restore promises and observers across worker restarts. The saver
 copies the top-level options at creation. Per-call options override those
 defaults. An explicit `undefined` retains the instance default. Values such as
 `false` and `0` override it.
+
+</details>
 
 ### 🌊 Stream Entry
 
@@ -572,15 +615,22 @@ API types from Chrome, Firefox, WXT and webextension-polyfill. Chrome declares
 its own global `browser` alias, so its types are checked separately from Firefox.
 
 For native extension integration tests, install Playwright Chromium and Firefox,
-make Mozilla's `web-ext` CLI available on PATH, then run `pnpm build` and
-`node --test tests/browser/webext/run.ts`. These tests load temporary extensions
-and verify the saved bytes, conflict renaming, cancellation and URL ownership.
+then run the same commands as CI.
+
+```sh
+pnpm build
+npm exec --yes --package=web-ext@10.10.0 -- node --test tests/browser/webext/run.ts
+```
+
+These tests load temporary extensions and verify saved bytes, conflict
+renaming, concurrent downloads, cancellation and URL ownership.
 The Chromium test also passes an existing URL to an MV3 service worker.
 
 Run `pnpm test:bundle` to rebuild the package and report the minified and
-gzip sizes of a browser ESM bundle importing only `saveAs`. The command also
-checks that importing only the extension error class and error codes excludes
-the native download implementation.
+gzip sizes of a browser ESM bundle importing only `saveAs`. The test checks
+that this bundle and an extension error-only bundle exclude the native
+download implementation. It also loads all three entry points from a fresh
+package archive and checks their declaration files.
 
 ## 🧪 Playground
 

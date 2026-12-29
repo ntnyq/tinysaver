@@ -147,7 +147,7 @@ async function saveFile() {
       </span>
     </header>
 
-    <div class="file-preview p-4">
+    <div class="demo-preview p-4">
       <div class="mb-4 flex items-baseline justify-between gap-4">
         <span class="text-sm font-700 text-ink">Rows to generate</span>
         <strong class="font-mono text-xl text-primary">{{ rows }}</strong>

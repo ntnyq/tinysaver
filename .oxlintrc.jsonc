@@ -119,6 +119,7 @@
     "import/first": "error",
     "import/no-cycle": "error",
     "import/no-mutable-exports": "error",
+    "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
     "jsdoc/require-property-type": "off",
     "ntnyq/indent-unindent": "error",
     "ntnyq/no-explicit-void-return-type": "error",

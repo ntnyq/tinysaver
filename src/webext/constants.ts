@@ -11,6 +11,11 @@ export const PROGRESS_INTERVAL = 500
 export const FINAL_LOOKUP_TIMEOUT = 1000
 
 /**
+ * Maximum time in milliseconds to let native completion win an abort race.
+ */
+export const CANCELLATION_TIMEOUT = 1000
+
+/**
  * Largest delay in milliseconds supported by signed 32-bit browser timers.
  */
 export const MAX_TIMEOUT = 2_147_483_647

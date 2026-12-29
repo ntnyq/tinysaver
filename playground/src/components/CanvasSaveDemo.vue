@@ -103,7 +103,7 @@ watch([caption, accent], drawPreview, { flush: 'post' })
       </p>
     </header>
 
-    <div class="file-preview p-2">
+    <div class="demo-preview p-2">
       <canvas
         ref="canvasRef"
         class="block aspect-video w-full rounded-lg bg-canvas"

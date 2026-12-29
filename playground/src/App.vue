@@ -56,6 +56,25 @@ import TextSaveDemo from './components/TextSaveDemo.vue'
         <CanvasSaveDemo />
         <StreamSaveDemo />
       </section>
+
+      <details class="mt-6 border-t-2 border-ink pt-5">
+        <summary class="cursor-pointer font-700">
+          Saving from a browser extension
+        </summary>
+        <p class="max-w-3xl text-sm leading-6 text-muted">
+          Run this example in a Chrome or Firefox extension page with the
+          <code>downloads</code> permission. The browser confirms completion
+          before the promise resolves. This web page cannot access extension
+          downloads.
+        </p>
+        <pre
+          class="overflow-x-auto rounded-lg bg-paperSoft p-4 text-sm leading-6"
+        ><code>import { saveBlob } from 'tinysaver/webext'
+
+const file = new File(['Hello'], 'note.txt')
+const saved = await saveBlob(file, 'notes/note.txt', { saveAs: true })
+console.log(saved.downloadId, saved.filename)</code></pre>
+      </details>
     </main>
   </div>
 </template>

@@ -2,25 +2,27 @@ import { isString, isInteger, isUndefined, isNull } from '@ntnyq/utils'
 import { createAbortError } from '../shared/abort'
 import {
   CANCELLATION_SOURCE,
-  type CancellationSource,
+  CANCELLATION_TIMEOUT,
   DOWNLOAD_CONFLICT_ACTION,
   DOWNLOAD_STATE,
-  FINAL_LOOKUP_TIMEOUT,
   MAX_TIMEOUT,
   PROGRESS_INTERVAL,
   WEB_EXTENSION_SAVE_ERROR_CODE as ERROR_CODE,
 } from './constants'
+import type { CancellationSource } from './constants'
 import { toWebExtensionSaveError, WebExtensionSaveError } from './error'
+import { findFinalDownload, recordEarlyChange } from './events'
+import type { EarlyChange } from './events'
 import {
   createBlobUrl,
   resolveObjectUrlAdapter,
   resolveSaveSource,
-  type SaveInput,
   resolveDownloadsApi,
   resolveDownloadFilename,
   validateBlobUrl,
   validateSignal,
 } from './input'
+import type { SaveInput } from './input'
 import { runSafely, createSaveNotifications } from './notifications'
 import type {
   BlobUrlOptions,
@@ -43,9 +45,11 @@ class SaveTask {
   >
   declare private api?: WebExtensionDownloadApi
   declare private id?: number
-  // Before download() resolves, keep the first terminal event per candidate ID.
-  // A null entry denotes erasure. Drop unrelated IDs as soon as ours is known.
-  declare private earlyEvents?: Map<number, DownloadDelta | null>
+  // Discard other IDs as soon as download() identifies this task.
+  declare private earlyEvents?: Map<number, EarlyChange>
+  declare private nativeReason: string | undefined
+  declare private completedPath: string | undefined
+  declare private deadline?: number
   declare private filename: string
   declare private revokeUrl?: () => void | Promise<void>
   declare private abortSignal?: AbortSignal
@@ -80,25 +84,16 @@ class SaveTask {
     }
 
     this.onDownloadChanged = delta => {
-      const state = delta.state?.current
-
-      if (
-        this.earlyEvents &&
-        (state === DOWNLOAD_STATE.complete ||
-          state === DOWNLOAD_STATE.interrupted) &&
-        !this.earlyEvents.has(delta.id)
-      ) {
-        this.earlyEvents.set(delta.id, delta)
-      }
-
-      if (delta.id === this.id && !this.hasTerminated) {
-        this.handleDownloadState(delta.id, state, delta.error?.current)
+      if (this.earlyEvents) {
+        recordEarlyChange(this.earlyEvents, delta.id, delta)
+      } else if (delta.id === this.id && !this.hasTerminated) {
+        this.handleChange(delta)
       }
     }
 
     this.onDownloadErased = id => {
-      if (this.earlyEvents && !this.earlyEvents.has(id)) {
-        this.earlyEvents.set(id, null)
+      if (this.earlyEvents) {
+        recordEarlyChange(this.earlyEvents, id, null)
       }
 
       if (id !== this.id || this.hasTerminated) {
@@ -107,6 +102,22 @@ class SaveTask {
 
       this.failErased(id)
     }
+  }
+
+  /**
+   * Only a completion event can confirm the final destination.
+   * @param delta - Native change matched to this download ID.
+   */
+  private handleChange(delta: DownloadDelta) {
+    if (delta.error) {
+      this.nativeReason = delta.error.current
+    }
+
+    if (delta.state?.current === DOWNLOAD_STATE.complete) {
+      this.completedPath = delta.filename?.current
+    }
+
+    this.handleDownloadState(delta.id, delta.state?.current, this.nativeReason)
   }
 
   private failErased(id: number) {
@@ -191,6 +202,7 @@ class SaveTask {
     }
 
     if (timeout > 0) {
+      this.deadline = Date.now() + timeout
       this.timeoutId = setTimeout(() => {
         this.requestCancellation(
           new WebExtensionSaveError(ERROR_CODE.timeout, {
@@ -225,13 +237,14 @@ class SaveTask {
       ...(isUndefined(saveAs) ? {} : { saveAs }),
     })
 
-    if (!isInteger(id) || id < 0) {
+    if (!isDownloadId(id)) {
       throw new WebExtensionSaveError(ERROR_CODE.unsupported)
     }
 
     this.id = id
-    const terminal = this.earlyEvents.get(id)
+    const { terminal, reason } = this.earlyEvents.get(id) ?? {}
 
+    this.nativeReason = reason
     delete this.earlyEvents
 
     if (!isUndefined(terminal)) {
@@ -269,11 +282,7 @@ class SaveTask {
     this.notifications.reportStart(id, this.filename)
 
     if (terminal) {
-      this.handleDownloadState(
-        id,
-        terminal.state?.current,
-        terminal.error?.current,
-      )
+      this.handleChange(terminal)
     } else {
       this.failErased(id)
     }
@@ -298,38 +307,43 @@ class SaveTask {
     }
   }
 
+  /**
+   * @returns Milliseconds left to resolve a race between abort and completion.
+   */
+  private cancellationDelay() {
+    return isUndefined(this.deadline)
+      ? CANCELLATION_TIMEOUT
+      : Math.min(CANCELLATION_TIMEOUT, Math.max(0, this.deadline - Date.now()))
+  }
+
   private async cancelDownload(api: WebExtensionDownloadApi, id: number) {
-    let canceled = false
+    // Bound the caller's wait independently of native resource ownership.
+    // A late event or snapshot still releases the URL after this deadline.
+    this.timeoutId = setTimeout(() => {
+      this.notifications.fail(this.cancellation?.reason)
+
+      // Either cancel() or its follow-up search may still be pending.
+      if (!this.hasTerminated) {
+        this.refreshDownload(id, true).catch(this.onFailure)
+      }
+    }, this.cancellationDelay())
 
     try {
       await api.cancel(id)
-      canceled = true
     } catch {
       // Completion can win the race with cancel(). Check the actual record.
     }
 
-    // Native events may have already settled this task during cancel().
-    const item = this.hasTerminated ? undefined : await this.findDownload(id)
-
-    if (this.hasTerminated) {
-      return
+    // A failed search leaves URL ownership unchanged until a retry or event
+    // confirms termination. A completed snapshot wins a pending abort.
+    if (!this.hasTerminated) {
+      await this.refreshDownload(id, true)
     }
 
-    if (item && item.state !== DOWNLOAD_STATE.inProgress) {
-      this.handleDownloadState(id, item.state, item.error, item)
-
-      return
+    if (!this.hasTerminated) {
+      clearTimeout(this.timeoutId)
+      this.notifications.fail(this.cancellation?.reason)
     }
-
-    // Retain the URL if the browser still reports an active download.
-    if (isUndefined(item) && !canceled) {
-      // A late ID can hide a terminal event that preceded both failed calls.
-      this.scheduleRefresh(id, true)
-    } else if (!item) {
-      this.releaseResources()
-    }
-
-    this.notifications.fail(this.cancellation?.reason)
   }
 
   /**
@@ -362,8 +376,9 @@ class SaveTask {
       this.handleDownloadState(id, item.state, item.error, item)
     }
 
-    // Retry a missed initial snapshot. Chain samples to bound concurrency.
-    const retry = initial && !item
+    // A cancellation can leave a briefly active record and no terminal event.
+    // Keep checking ownership without reporting progress after cancellation.
+    const retry = initial && (!item || !!this.cancellation)
 
     if (retry || (this.isActive() && this.options.onProgress)) {
       this.scheduleRefresh(id, retry)
@@ -371,6 +386,10 @@ class SaveTask {
   }
 
   private scheduleRefresh(id: number, retry: boolean) {
+    if (this.hasTerminated) {
+      return
+    }
+
     // An outstanding initial search can fail alongside the cancellation query.
     clearTimeout(this.pollTimerId)
     this.pollTimerId = setTimeout(() => {
@@ -405,29 +424,6 @@ class SaveTask {
     }
   }
 
-  /**
-   * Bound optional lookups without changing the confirmed native outcome.
-   * @param id - ID from the terminal event.
-   * @returns Available metadata, or no record if the query stalls or fails.
-   */
-  private async findFinalDownload(id: number) {
-    const { timeout = 0 } = this.options
-    const limit =
-      timeout > 0
-        ? Math.min(timeout, FINAL_LOOKUP_TIMEOUT)
-        : FINAL_LOOKUP_TIMEOUT
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const deadline = new Promise<undefined>(resolve => {
-      timer = setTimeout(() => resolve(undefined), limit)
-    })
-
-    try {
-      return await Promise.race([this.findDownload(id), deadline])
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
   private async settleDownload(
     id: number,
     state: Exclude<DownloadState, typeof DOWNLOAD_STATE.inProgress>,
@@ -435,9 +431,20 @@ class SaveTask {
     snapshot?: DownloadItem,
   ) {
     if (state === DOWNLOAD_STATE.complete) {
-      const item = snapshot ?? (await this.findFinalDownload(id))
+      const item =
+        snapshot ??
+        (await findFinalDownload(
+          id,
+          () => this.findDownload(id),
+          this.options.timeout,
+        ))
 
-      this.notifications.complete(id, this.filename, item ?? undefined)
+      this.notifications.complete(
+        id,
+        this.filename,
+        item?.state === state ? item : undefined,
+        this.completedPath,
+      )
 
       return
     }
@@ -448,7 +455,10 @@ class SaveTask {
       return
     }
 
-    const reason = nativeReason ?? (await this.findFinalDownload(id))?.error
+    const reason =
+      nativeReason ??
+      this.nativeReason ??
+      (await this.findInterruptionReason(id))
     const code =
       reason === ERROR_CODE.userCanceled
         ? ERROR_CODE.userCanceled
@@ -457,6 +467,21 @@ class SaveTask {
     this.notifications.fail(
       new WebExtensionSaveError(code, { downloadId: id, reason }),
     )
+  }
+
+  /**
+   * @param id - Interrupted download missing an error in its first event.
+   * @returns A matching error from the next change or the native record.
+   */
+  private async findInterruptionReason(id: number) {
+    const item = await findFinalDownload(
+      id,
+      () => this.findDownload(id),
+      this.options.timeout,
+      this.api?.onChanged,
+    )
+
+    return item?.state === DOWNLOAD_STATE.interrupted ? item.error : undefined
   }
 
   private clearTimersAndAbortListener() {
@@ -500,4 +525,13 @@ export function save(
   options: WebExtensionSaverOptions & BlobUrlOptions,
 ) {
   return new SaveTask(options).start(input, filename)
+}
+
+/**
+ * Reject invalid IDs returned by unsupported download implementations.
+ * @param id - Value returned by the native download method.
+ * @returns Whether the value is a nonnegative integer.
+ */
+function isDownloadId(id: number) {
+  return isInteger(id) && id >= 0
 }

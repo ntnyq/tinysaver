@@ -24,6 +24,9 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm run test
-      - run: pnpm run build
+      - run: pnpm run test:bundle
+      - run: pnpm run playground:build
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm run test:browser:run
+      - name: Test Chromium and Firefox extension downloads
+        run: npm exec --yes --package=web-ext@10.10.0 -- node --test tests/browser/webext/run.ts

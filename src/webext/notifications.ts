@@ -25,12 +25,14 @@ export function runSafely(action: () => unknown) {
  * @param downloadId - Native download identifier.
  * @param suggestedFilename - Requested relative path.
  * @param item - Final snapshot when available.
+ * @param completedPath - Destination included in the completion event.
  * @returns The confirmed result, even if the final lookup failed.
  */
 function createCompletedResult(
   downloadId: number,
   suggestedFilename: string,
   item?: DownloadItem,
+  completedPath?: string,
 ) {
   const result: WebExtensionCompletedResult = {
     status: WEB_EXTENSION_SAVE_STATUS.completed,
@@ -38,9 +40,11 @@ function createCompletedResult(
     suggestedFilename,
   }
 
-  if (isNonEmptyString(item?.filename)) {
-    result.path = item.filename
-    result.filename = item.filename.replace(/^.*[\\/]/u, '')
+  const path = isNonEmptyString(item?.filename) ? item.filename : completedPath
+
+  if (isNonEmptyString(path)) {
+    result.path = path
+    result.filename = path.replace(/^.*[\\/]/u, '')
   }
 
   if (isNumber(item?.fileSize) && item.fileSize >= 0) {
@@ -112,13 +116,18 @@ export function createSaveNotifications(options: WebExtensionSaveOptions) {
         runSafely(() => options.onStateChange?.(state, id))
       }
     },
-    complete(id: number, filename: string, item?: DownloadItem) {
+    complete(
+      id: number,
+      filename: string,
+      item?: DownloadItem,
+      completedPath?: string,
+    ) {
       if (done) {
         return
       }
 
       done = true
-      const result = createCompletedResult(id, filename, item)
+      const result = createCompletedResult(id, filename, item, completedPath)
 
       reportProgress(item)
       runSafely(() => options.onComplete?.(result))

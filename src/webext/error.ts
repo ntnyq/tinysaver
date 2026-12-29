@@ -3,8 +3,8 @@ import { toError } from '../shared/abort'
 import {
   NATIVE_ERROR_MESSAGE,
   WEB_EXTENSION_SAVE_ERROR_CODE as ERROR_CODE,
-  type WebExtensionSaveErrorCode,
 } from './constants'
+import type { WebExtensionSaveErrorCode } from './constants'
 
 /**
  * Native details available when a save fails.

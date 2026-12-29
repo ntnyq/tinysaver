@@ -67,6 +67,10 @@ export interface DownloadDelta {
    */
   state?: { current?: string | undefined } | undefined
   /**
+   * Native destination path when reported with completion.
+   */
+  filename?: { current?: string | undefined } | undefined
+  /**
    * Interruption reason after the change.
    */
   error?: { current?: string | undefined } | undefined
@@ -190,6 +194,9 @@ export type WebExtensionSaveResult =
 export interface WebExtensionSaveOptions {
   /**
    * Cancel a pending request or native download with the signal's reason.
+   * After ID assignment, allow up to one second for completion to win the
+   * race, capped by the remaining save timeout. URL ownership continues
+   * until the browser confirms termination.
    */
   signal?: AbortSignal
   /**

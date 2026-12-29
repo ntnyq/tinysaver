@@ -1,6 +1,7 @@
 import { DEFAULT_STREAM_MAX_BUFFER_BYTES } from '../constants'
 import type { SaveStreamOptions } from '../types'
-import { consumeStream, type ResolvedStreamSource } from './source'
+import { consumeStream } from './source'
+import type { ResolvedStreamSource } from './source'
 
 /**
  * Maximum size of each block used to combine small chunks (64 KiB).

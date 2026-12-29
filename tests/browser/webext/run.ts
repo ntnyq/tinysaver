@@ -64,6 +64,10 @@ function argumentsFor(gecko: boolean, out: string) {
         `--chromium-pref=download.default_directory=${out}`,
         '--args=--headless=new',
         '--args=--no-first-run',
+        // Match Playwright's Chromium launch on GitHub's Ubuntu runners.
+        ...(process.env['RUNNER_OS'] === 'Linux'
+          ? ['--args=--no-sandbox']
+          : []),
       ]
 }
 
@@ -110,6 +114,7 @@ await Promise.all(
         .toBe('"ok"')
 
       assert.equal(await readFile(join(out, 'hello.txt'), 'utf8'), 'hello')
+      assert.equal(await readFile(join(out, 'concurrent.txt'), 'utf8'), 'hello')
       const renamed = (await readdir(out)).find(file =>
         /^hello ?\(1\)\.txt$/u.test(file),
       )

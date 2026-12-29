@@ -24,7 +24,7 @@ export default defineConfig({
       'mb-2 block text-[0.67rem] font-750 uppercase tracking-[0.12em] text-muted',
     'demo-panel':
       'relative flex h-full flex-col rounded-[0.8rem] border-2 border-line bg-paper p-5 sm:p-6',
-    'file-preview':
+    'demo-preview':
       'overflow-hidden rounded-[0.6rem] border-2 border-line bg-paperSoft',
     'secondary-button':
       'inline-flex min-h-11 items-center justify-center rounded-[0.6rem] border-2 border-line bg-white px-4 text-sm font-750 text-ink transition-[transform,box-shadow,border-color,color] duration-200 hover:-translate-y-0.5 hover:border-ink hover:text-primary hover:shadow-[0_3px_0_#10231d] active:translate-y-0 active:shadow-none focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-primary/30',

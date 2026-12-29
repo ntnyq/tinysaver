@@ -1,5 +1,6 @@
 import { assert, describe, expect, it, vi } from 'vitest'
-import { StreamDownloader, type SaveStreamOptions } from '../../src/stream'
+import { StreamDownloader } from '../../src/stream'
+import type { SaveStreamOptions } from '../../src/stream'
 import { observeResult, resolveAfter } from '../helpers/async'
 import { captureChunks } from '../helpers/fs'
 

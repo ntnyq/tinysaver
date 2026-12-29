@@ -21,10 +21,8 @@ import type {
   WebExtensionSaveStatus,
   WebExtensionStartedResult,
 } from '../../src/webext'
-import {
-  CANCELLATION_SOURCE,
-  type CancellationSource,
-} from '../../src/webext/constants'
+import { CANCELLATION_SOURCE } from '../../src/webext/constants'
+import type { CancellationSource } from '../../src/webext/constants'
 import type { DownloadDelta, DownloadItem } from '../../src/webext/types'
 
 function event<T>() {
@@ -1198,7 +1196,8 @@ describe('terminal metadata deadlines', () => {
     'settles %s even if the final query stalls',
     async (state, timeout, limit, expected) => {
       vi.useFakeTimers()
-      const { saver, downloads, onComplete, onError, clean } = setup(active)
+      const { saver, downloads, onComplete, onError, clean, objectURL } =
+        setup(active)
       const pending = createDeferred<DownloadItem[]>()
       const result = saver
         .saveBlob(blob, undefined, { timeout })
@@ -1207,7 +1206,11 @@ describe('terminal metadata deadlines', () => {
       await vi.advanceTimersByTimeAsync(0)
       downloads.search.mockReturnValueOnce(pending.promise)
       downloads.onChanged.emit({ id: 1, state: { current: state } })
-      clean()
+      expect(objectURL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith(url)
+      expect(downloads.onErased.listeners.size).toBe(0)
+      expect(downloads.onChanged.listeners.size).toBe(
+        { complete: 0, interrupted: 1 }[state],
+      )
       await vi.advanceTimersByTimeAsync(limit - 1)
       expect(onComplete).not.toHaveBeenCalled()
       expect(onError).not.toHaveBeenCalled()
@@ -1224,3 +1227,345 @@ describe('terminal metadata deadlines', () => {
     },
   )
 })
+
+describe('native cancellation deadlines', () => {
+  it.each([
+    ['cancel', 0, 1000],
+    ['search', 0, 1000],
+    ['cancel', 30, 20],
+    ['search', 30, 20],
+  ] as const)(
+    'bounds a stalled %s with timeout %i',
+    async (phase, timeout, remaining) => {
+      vi.useFakeTimers()
+      const {
+        saver,
+        downloads,
+        objectURL,
+        onError,
+        onComplete,
+        clean,
+        change,
+      } = setup(active)
+      const controller = new AbortController()
+      const reason = { stop: true }
+      const pending = createDeferred<never>()
+      const result = saver
+        .saveBlob(blob, undefined, { signal: controller.signal, timeout })
+        .catch((error: unknown) => error)
+
+      await vi.advanceTimersByTimeAsync(10)
+      downloads[phase].mockReturnValueOnce(pending.promise)
+      controller.abort(reason)
+      await vi.advanceTimersByTimeAsync(remaining - 1)
+      expect(onError).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(onError).toHaveBeenCalledExactlyOnceWith(reason)
+      expect(await result).toBe(reason)
+      expect(objectURL.revokeObjectURL).not.toHaveBeenCalled()
+      expect(downloads.cancel).toHaveBeenCalledExactlyOnceWith(1)
+      change('complete')
+      pending.reject(new Error('late rejection'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onComplete).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+      clean()
+    },
+  )
+
+  it.each(['cancel', 'search'] as const)(
+    'recovers a missed terminal event when %s stalls after started',
+    async phase => {
+      vi.useFakeTimers()
+      const { saver, downloads, clean, onError, onComplete } = setup(active)
+      const controller = new AbortController()
+      const pending = createDeferred<never>()
+
+      await saver.saveBlob(blob, undefined, {
+        signal: controller.signal,
+        waitForCompletion: false,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      downloads[phase].mockReturnValueOnce(pending.promise)
+      downloads.search.mockResolvedValueOnce([done])
+      controller.abort('stop')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(onError).toHaveBeenCalledExactlyOnceWith('stop')
+      expect(vi.getTimerCount()).toBe(0)
+      clean()
+
+      pending.reject(new Error('late rejection'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(onComplete).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledTimes(1)
+      clean()
+    },
+  )
+})
+
+describe('separate native error changes', () => {
+  it.each([
+    ['before ID', ['error', 'state', 'id']],
+    ['across ID', ['error', 'id', 'state']],
+    ['after ID', ['id', 'error', 'state']],
+  ] as const)(
+    'retains a reason %s and ignores unrelated errors',
+    async (_, order) => {
+      vi.useFakeTimers()
+      const { saver, downloads, clean, onError } = setup(active)
+      const pending = createDeferred<number>()
+
+      downloads.download.mockReturnValueOnce(pending.promise)
+      downloads.search.mockRejectedValue(new Error('lookup failed'))
+      const result = saver.saveBlob(blob).catch((error: unknown) => error)
+
+      await vi.advanceTimersByTimeAsync(0)
+      const steps = {
+        id: () => pending.resolve(1),
+        error() {
+          downloads.onChanged.emit({
+            id: 1,
+            error: { current: 'USER_CANCELED' },
+          })
+          downloads.onChanged.emit({
+            id: 2,
+            error: { current: 'NETWORK_FAILED' },
+          })
+        },
+        state() {
+          return downloads.onChanged.emit({
+            id: 1,
+            state: { current: 'interrupted' },
+          })
+        },
+      }
+
+      steps[order[0]]()
+      await vi.advanceTimersByTimeAsync(0)
+      steps[order[1]]()
+      await vi.advanceTimersByTimeAsync(0)
+      steps[order[2]]()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(await result).toMatchObject({
+        code: 'USER_CANCELED',
+        reason: 'USER_CANCELED',
+        downloadId: 1,
+      })
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+      clean()
+    },
+  )
+})
+
+it('keeps an owned URL when a stalled cancellation query rejects after an active snapshot', async () => {
+  vi.useFakeTimers()
+  const { saver, downloads, clean, objectURL, onError, change } = setup(active)
+  const controller = new AbortController()
+  const pending = createDeferred<never>()
+
+  await saver.saveBlobUrl(url, 'owned.txt', {
+    revokeObjectURL: true,
+    signal: controller.signal,
+    waitForCompletion: false,
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  downloads.search.mockReturnValueOnce(pending.promise)
+  controller.abort('stop')
+  await vi.advanceTimersByTimeAsync(1000)
+  pending.reject(new Error('stale search'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(objectURL.revokeObjectURL).not.toHaveBeenCalled()
+  expect(onError).toHaveBeenCalledExactlyOnceWith('stop')
+  change('interrupted', 1, 'USER_CANCELED')
+  expect(vi.getTimerCount()).toBe(0)
+  clean()
+})
+
+it.each([undefined, 'NETWORK_FAILED'])(
+  'uses the latest error change (%s) before interruption',
+  async current => {
+    vi.useFakeTimers()
+    const { saver, downloads, clean } = setup(active)
+    const result = saver.saveBlob(blob).catch((error: unknown) => error)
+
+    await vi.advanceTimersByTimeAsync(0)
+    downloads.onChanged.emit({ id: 1, error: { current: 'USER_CANCELED' } })
+    downloads.onChanged.emit({ id: 1, error: { current } })
+    downloads.onChanged.emit({ id: 1, state: { current: 'interrupted' } })
+    expect(await result).toMatchObject({
+      code: 'DOWNLOAD_INTERRUPTED',
+      reason: current,
+    })
+    clean()
+  },
+)
+
+describe('native save dialog', () => {
+  it('reports a user-selected path and extension separately from the suggestion', async () => {
+    const { saver, downloads, clean } = setup({
+      ...done,
+      filename: '/tmp/归档/report.csv',
+    })
+
+    const result = await saver.saveBlob(blob, 'exports/report.txt', {
+      saveAs: true,
+    })
+
+    expect(downloads.download).toHaveBeenCalledExactlyOnceWith({
+      url,
+      filename: 'exports/report.txt',
+      conflictAction: 'uniquify',
+      saveAs: true,
+    })
+    expect(result).toMatchObject({
+      status: 'completed',
+      suggestedFilename: 'exports/report.txt',
+      filename: 'report.csv',
+      path: '/tmp/归档/report.csv',
+    })
+    clean()
+  })
+
+  it('preserves the dialog rejection when the user dismisses Save As', async () => {
+    const { saver, downloads, onError, clean } = setup()
+    const cause = new Error('Download canceled by the user')
+
+    downloads.download.mockRejectedValueOnce(cause)
+    await expect(
+      saver.saveBlob(blob, 'notes.txt', { saveAs: true }),
+    ).rejects.toMatchObject({
+      code: 'USER_CANCELED',
+      cause,
+    })
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(downloads.cancel).not.toHaveBeenCalled()
+    expect(downloads.search).not.toHaveBeenCalled()
+    clean()
+  })
+})
+
+async function assignDownloadId(timing: string, resolve: (id: number) => void) {
+  await vi.advanceTimersByTimeAsync(0)
+
+  if (timing !== 'before ID') {
+    resolve(1)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+}
+
+describe('terminal event metadata', () => {
+  it.each(['before ID', 'after ID'])(
+    'keeps a confirmed destination %s when the final lookup fails',
+    async timing => {
+      vi.useFakeTimers()
+      const { saver, downloads, clean } = setup(active)
+      const pending = createDeferred<number>()
+      const path = '/tmp/归档/final.csv'
+
+      downloads.download.mockReturnValueOnce(pending.promise)
+      const result = saver.saveBlob(blob, 'draft.txt')
+
+      await assignDownloadId(timing, pending.resolve)
+      downloads.search.mockRejectedValueOnce(new Error('metadata'))
+      const delta = {
+        id: 1,
+        state: { current: 'complete' },
+        filename: { current: path },
+      }
+
+      downloads.onChanged.emit(delta)
+      pending.resolve(1)
+      await expect(result).resolves.toStrictEqual({
+        status: 'completed',
+        downloadId: 1,
+        suggestedFilename: 'draft.txt',
+        filename: 'final.csv',
+        path,
+      })
+      clean()
+    },
+  )
+
+  it('ignores temporary paths and byte counts from a stale final lookup', async () => {
+    vi.useFakeTimers()
+    const { saver, downloads, clean, change } = setup(active)
+    const onProgress = vi.fn<(loaded: number, total: number) => void>()
+    const result = saver.saveBlob(blob, 'draft.txt', { onProgress })
+
+    await vi.advanceTimersByTimeAsync(0)
+    downloads.search.mockResolvedValueOnce([
+      { ...active, filename: '/tmp/draft.part', fileSize: 1, bytesReceived: 1 },
+    ])
+    change('complete')
+    await expect(result).resolves.toStrictEqual({
+      status: 'completed',
+      downloadId: 1,
+      suggestedFilename: 'draft.txt',
+    })
+    expect(onProgress).not.toHaveBeenCalled()
+    clean()
+  })
+
+  it.each(['before ID', 'during lookup'])(
+    'accepts a separate error after interruption %s',
+    async timing => {
+      vi.useFakeTimers()
+      const { saver, downloads, clean, onError } = setup(active)
+      const pending = createDeferred<number>()
+
+      downloads.download.mockReturnValueOnce(pending.promise)
+      const result = saver.saveBlob(blob).catch((error: unknown) => error)
+
+      await assignDownloadId(timing, pending.resolve)
+      downloads.search.mockRejectedValue(new Error('metadata'))
+      downloads.onChanged.emit({ id: 1, state: { current: 'interrupted' } })
+      downloads.onChanged.emit({ id: 2, error: { current: 'NETWORK_FAILED' } })
+      downloads.onChanged.emit({ id: 1, error: { current: 'USER_CANCELED' } })
+      pending.resolve(1)
+      expect(await result).toMatchObject({
+        code: 'USER_CANCELED',
+        reason: 'USER_CANCELED',
+        downloadId: 1,
+      })
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+      clean()
+    },
+  )
+})
+
+it.each([
+  ['abort', 0, 'stop'],
+  ['timeout', 50, expect.objectContaining({ code: 'TIMEOUT' }) as unknown],
+] as const)(
+  'releases the URL after %s when the first record stays active and the terminal event is lost',
+  async (_, delay, expected) => {
+    vi.useFakeTimers()
+    const { saver, downloads, clean, objectURL, onError, onComplete } =
+      setup(active)
+    const controller = new AbortController()
+    const onProgress = vi.fn<(loaded: number, total: number) => void>()
+
+    await saver.saveBlob(blob, undefined, {
+      waitForCompletion: false,
+      signal: controller.signal,
+      timeout: 50,
+      onProgress,
+    })
+    await vi.advanceTimersByTimeAsync(delay)
+    controller.abort('stop')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(objectURL.revokeObjectURL).not.toHaveBeenCalled()
+    downloads.search.mockResolvedValueOnce([{ ...done, bytesReceived: 10 }])
+    await vi.advanceTimersByTimeAsync(500)
+    expect(downloads.cancel).toHaveBeenCalledExactlyOnceWith(1)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expected)
+    expect(onComplete).not.toHaveBeenCalled()
+    expect(onProgress).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    clean()
+  },
+)

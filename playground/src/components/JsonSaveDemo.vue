@@ -102,7 +102,7 @@ function saveFile() {
       </div>
       <div>
         <span class="control-label">Formatted preview</span>
-        <div class="file-preview h-48">
+        <div class="demo-preview h-48">
           <div
             class="border-b border-line bg-white px-3 py-2 font-mono text-[0.62rem] text-muted"
           >

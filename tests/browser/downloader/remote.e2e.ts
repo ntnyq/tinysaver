@@ -1,10 +1,6 @@
 import { expect, test } from '@playwright/test'
-import {
-  APP_ORIGIN,
-  clickAndDownload,
-  loadPackage,
-  type BrowserWindow,
-} from '../package'
+import { APP_ORIGIN, clickAndDownload, loadPackage } from '../package'
+import type { BrowserWindow } from '../package'
 
 declare const window: BrowserWindow
 

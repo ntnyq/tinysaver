@@ -4,3 +4,7 @@ packages:
 minimumReleaseAge: 0
 ignoreWorkspaceRootCheck: true
 pmOnFail: warn
+
+# Only the playground checks Vue files. The library emits declarations with TypeScript 7.
+overrides:
+  'rolldown-plugin-dts>vue-tsc': '-'
