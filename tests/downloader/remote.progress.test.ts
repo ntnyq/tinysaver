@@ -21,6 +21,40 @@ function startDownload(options: DownloadOptions, status = 200) {
 }
 
 describe('downloadWithProgress', () => {
+  it.each([
+    { method: 'open', timeout: 1000 },
+    { method: 'send', timeout: 0 },
+    { method: 'send', timeout: 1000 },
+  ] as const)(
+    'should clean up when $method throws with timeout=$timeout',
+    async ({ method, timeout }) => {
+      vi.useFakeTimers()
+      const controller = new AbortController()
+      const request = createRequest()
+      const abort = vi.spyOn(request, 'abort')
+      const error = new Error('Request failed')
+      const saveBlob = vi.fn<Parameters<typeof downloadWithProgress>[3]>()
+
+      vi.spyOn(request, method).mockImplementationOnce(() => {
+        throw error
+      })
+
+      const result = downloadWithProgress(
+        'https://files.example/export',
+        'export.bin',
+        { signal: controller.signal, timeout },
+        saveBlob,
+      )
+
+      await expect(result).rejects.toBe(error)
+      expect(vi.getTimerCount()).toBe(0)
+
+      controller.abort()
+      expect(abort).not.toHaveBeenCalled()
+      expect(saveBlob).not.toHaveBeenCalled()
+    },
+  )
+
   it.each<{ kind: string; headers: HeadersInit }>([
     { kind: 'record', headers: { Authorization: 'Bearer test-token' } },
     { kind: 'tuples', headers: [['Authorization', 'Bearer test-token']] },

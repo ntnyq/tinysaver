@@ -147,14 +147,8 @@ export function downloadWithProgress(
   return new Promise<void>((resolve, reject) => {
     const { signal, cleanup } = withTimeoutSignal(options)
 
-    if (signal?.aborted === true) {
-      cleanup()
-      reject(createAbortError())
+    let request: XMLHttpRequest
 
-      return
-    }
-
-    const request = createRequest(url, options)
     /**
      * Forwards cancellation from the effective signal to the GET request.
      */
@@ -166,8 +160,6 @@ export function downloadWithProgress(
       cleanup()
       signal?.removeEventListener('abort', abortRequest)
     }
-
-    signal?.addEventListener('abort', abortRequest, { once: true })
 
     /**
      * Reports transferred bytes and aborts if the observer throws.
@@ -206,17 +198,26 @@ export function downloadWithProgress(
       }
     }
 
-    request.addEventListener('progress', onProgress)
-    request.addEventListener('load', onLoad)
-    request.addEventListener('error', () => {
+    try {
+      throwIfAborted(signal)
+      request = createRequest(url, options)
+      signal?.addEventListener('abort', abortRequest, { once: true })
+      request.addEventListener('progress', onProgress)
+      request.addEventListener('load', onLoad)
+      request.addEventListener('error', () => {
+        cleanupRequest()
+        reject(new Error('Network error occurred during download'))
+      })
+      request.addEventListener('abort', () => {
+        cleanupRequest()
+        reject(createAbortError())
+      })
+      request.send()
+    } catch (error) {
+      // Synchronous setup and send failures bypass the XHR event handlers.
       cleanupRequest()
-      reject(new Error('Network error occurred during download'))
-    })
-    request.addEventListener('abort', () => {
-      cleanupRequest()
-      reject(createAbortError())
-    })
-    request.send()
+      reject(toError(error))
+    }
   })
 }
 
