@@ -24,3 +24,22 @@ it('reports missing browser APIs before starting a save', async () => {
   expect(onError).toHaveBeenCalledExactlyOnceWith(new Error(message))
   expect(onStart).not.toHaveBeenCalled()
 })
+
+it('imports the extension entry and saves existing URLs without a DOM', async () => {
+  const { saveBlobUrl } = await import('../src/webext')
+
+  vi.stubGlobal('browser', {
+    downloads: {
+      download: () => Promise.resolve(1),
+      search: () => Promise.resolve([{ id: 1, state: 'complete' }]),
+      cancel: () => Promise.resolve(),
+      onChanged: {
+        addListener: () => undefined,
+        removeListener: () => undefined,
+      },
+    },
+  })
+  await expect(saveBlobUrl('blob:null/id')).resolves.toMatchObject({
+    status: 'completed',
+  })
+})

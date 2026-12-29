@@ -35,7 +35,6 @@
     "**/.pnpm-store/**",
     "**/dist/**",
     "**/node_modules/**",
-    "**/fixtures/**",
     "**/__snapshots__/**",
   ],
   "env": {

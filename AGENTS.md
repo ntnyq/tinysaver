@@ -38,7 +38,31 @@ exports. Avoid widening the supported browser targets without discussion.
 Whenever you add or update files under `src/`, use the `add-comments` skill
 to review and update comments for the affected code.
 
+### Constants and Derived Types
+
+For a fixed set of values used by both runtime code and TypeScript, define one
+`as const` object in the relevant `constants.ts`. Use `UPPER_SNAKE_CASE` for
+the object and `camelCase` for its keys. Preserve the exact string values
+required by the browser or public API.
+
+- Derive the value union with `ValueOf<typeof CONSTANT>` using
+  `import type { ValueOf } from '@ntnyq/utils'`. Avoid duplicating the values
+  in a handwritten union.
+- For discriminated unions, type each variant with its specific member, such
+  as `status: typeof WEB_EXTENSION_SAVE_STATUS.completed`. This keeps
+  TypeScript narrowing precise.
+- Use constant members for runtime defaults, comparisons and result creation.
+  Re-export public constants and their derived types from the owning entry
+  point. Keep implementation details such as browser message text internal.
+- Test the exact runtime values and the inferred types. Literal expectations
+  in compatibility tests should be independent of the implementation.
+
 ## Testing Guidelines
+
+Write all test scripts and fixture code in TypeScript (`.ts`), including
+bundle entry points and browser extension workers. For environments that
+require JavaScript, compile the TypeScript with tsdown during test setup
+and load the generated files.
 
 Vitest runs in jsdom. Add focused tests beside related coverage using the
 `feature.test.ts` pattern and `describe`/`it` wording that states behavior. Test

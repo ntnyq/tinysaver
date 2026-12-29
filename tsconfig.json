@@ -5,7 +5,11 @@
     "lib": ["DOM", "ES2023"],
     "module": "ESNext",
     "types": [],
+    "paths": {
+      "tinysaver": ["./src/index.ts"],
+      "tinysaver/webext": ["./src/webext.ts"]
+    },
     "skipLibCheck": true
   },
-  "exclude": ["playground"]
+  "exclude": ["playground", "tests/webext/native"]
 }

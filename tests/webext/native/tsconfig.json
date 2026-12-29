@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": false,
+    "types": ["firefox-webext-browser"]
+  },
+  "include": ["compatibility.ts"],
+  "exclude": []
+}

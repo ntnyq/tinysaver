@@ -16,7 +16,6 @@
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
-    "**/fixtures/**",
     "pnpm-lock.yaml",
     "**/*.min.*",
   ],

@@ -23,6 +23,7 @@
     "tsdown",
     "tsgo",
     "tsgolint",
+    "uniquify",
     "unrs",
     "unstub",
     "vite",

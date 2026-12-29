@@ -9,6 +9,7 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     stream: 'src/stream.ts',
+    webext: 'src/webext.ts',
   },
   minify: 'dce-only',
   platform: 'browser',

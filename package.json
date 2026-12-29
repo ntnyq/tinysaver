@@ -37,6 +37,10 @@
       "types": "./dist/stream.d.ts",
       "default": "./dist/stream.js"
     },
+    "./webext": {
+      "types": "./dist/webext.d.ts",
+      "default": "./dist/webext.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -56,17 +60,22 @@
     "test": "vitest",
     "test:browser": "run-s build test:browser:run",
     "test:browser:run": "playwright test",
-    "test:bundle": "pnpm build && tsdown tests/consumer.mjs --no-config --platform browser --minify --no-dts --out-dir temp/consumer",
-    "typecheck": "run-p typecheck:lib typecheck:playground",
+    "test:bundle": "pnpm build && node tests/webext/bundle.ts",
+    "typecheck": "run-p typecheck:lib typecheck:playground typecheck:webext",
     "typecheck:lib": "tsc --noEmit",
-    "typecheck:playground": "pnpm -C playground run typecheck"
+    "typecheck:playground": "pnpm -C playground run typecheck",
+    "typecheck:webext": "tsc --noEmit -p tests/webext/native && tsc --noEmit -p tests/webext/native/chrome"
   },
   "devDependencies": {
     "@ntnyq/linter-rules": "^0.1.0",
     "@ntnyq/tsconfig": "^3.1.0",
     "@ntnyq/utils": "^0.27.2",
     "@playwright/test": "^1.66.1",
+    "@types/chrome": "^0.3.10",
+    "@types/firefox-webext-browser": "^143.0.1",
     "@types/node": "^26.6.12",
+    "@types/webextension-polyfill": "^0.12.6",
+    "@wxt-dev/browser": "^0.3.10",
     "bumpp": "^12.3.0",
     "husky": "^9.1.7",
     "jsdom": "^31.3.0",
