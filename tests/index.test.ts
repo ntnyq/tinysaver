@@ -1,8 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import * as rootApi from '../src'
 import { saveStream, StreamDownloader } from '../src/stream'
 
 describe('api exports', () => {
+  it('should export the phases reported by onPhaseChange', () => {
+    expect(rootApi.DOWNLOAD_PHASE).toStrictEqual({
+      probing: 'probing',
+      downloading: 'downloading',
+      saving: 'saving',
+      completed: 'completed',
+      error: 'error',
+      aborted: 'aborted',
+    })
+    expectTypeOf<rootApi.DownloadPhase>().toEqualTypeOf<
+      'probing' | 'downloading' | 'saving' | 'completed' | 'error' | 'aborted'
+    >()
+  })
+
   it.each([
     'saveAs',
     'saveAsAsync',

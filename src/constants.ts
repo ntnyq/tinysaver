@@ -32,6 +32,17 @@ export const DEFAULT_STREAM_MAX_BUFFER_BYTES = 256 * 1024 * 1024
 
 /**
  * Lifecycle phases reported by the `onPhaseChange` callback.
+ *
+ * @example
+ * ```typescript
+ * import { DOWNLOAD_PHASE, saveAs } from 'tinysaver'
+ *
+ * saveAs(new Blob(['hello']), 'hello.txt', {
+ *   onPhaseChange(phase) {
+ *     if (phase === DOWNLOAD_PHASE.saving) console.log('Saving file')
+ *   },
+ * })
+ * ```
  */
 export const DOWNLOAD_PHASE = {
   /**
