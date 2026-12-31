@@ -80,12 +80,12 @@ function isTerminal(state?: string) {
 }
 
 /**
- * Bound the metadata lookup and accept a separate error delta while it runs.
+ * Use one deadline for the metadata lookup and any delayed error delta.
  * @param id - ID of the confirmed terminal download.
  * @param lookup - Read the native record after observation starts.
  * @param timeout - Configured save timeout in milliseconds, or zero to disable.
  * @param changes - Listen only when the interruption has no known reason.
- * @returns The first available record or error, or undefined at the deadline.
+ * @returns The final record or interruption reason, or undefined on timeout.
  */
 export async function findFinalDownload(
   id: number,
@@ -101,7 +101,7 @@ export async function findFinalDownload(
   function onChange(delta: DownloadDelta) {
     const error = delta.error?.current
 
-    if (delta.id === id && error !== undefined) {
+    if (delta.id === id && error !== undefined && error !== '') {
       resolve({ id, state: DOWNLOAD_STATE.interrupted, error })
     }
   }
@@ -109,7 +109,19 @@ export async function findFinalDownload(
   try {
     runSafely(() => changes?.addListener(onChange))
 
-    return await Promise.race([lookup(), promise])
+    const item = await Promise.race([lookup(), promise])
+
+    // A failed or stale lookup can precede the browser's error delta.
+    if (
+      changes &&
+      (item?.state !== DOWNLOAD_STATE.interrupted ||
+        item.error === undefined ||
+        item.error === '')
+    ) {
+      return await promise
+    }
+
+    return item
   } finally {
     clearTimeout(timer)
     runSafely(() => changes?.removeListener(onChange))

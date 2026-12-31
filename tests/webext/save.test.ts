@@ -1395,6 +1395,7 @@ it.each([undefined, 'NETWORK_FAILED'])(
     downloads.onChanged.emit({ id: 1, error: { current: 'USER_CANCELED' } })
     downloads.onChanged.emit({ id: 1, error: { current } })
     downloads.onChanged.emit({ id: 1, state: { current: 'interrupted' } })
+    await vi.advanceTimersByTimeAsync(1000)
     expect(await result).toMatchObject({
       code: 'DOWNLOAD_INTERRUPTED',
       reason: current,
@@ -1508,6 +1509,43 @@ describe('terminal event metadata', () => {
     expect(onProgress).not.toHaveBeenCalled()
     clean()
   })
+
+  it.each<[string, () => Promise<DownloadItem[]>]>([
+    ['fails', () => Promise.reject(new Error('metadata'))],
+    ['returns no records', () => Promise.resolve([])],
+    [
+      'returns stale data',
+      () => Promise.resolve([{ ...active, error: 'NETWORK_FAILED' }]),
+    ],
+    [
+      'omits the reason',
+      () => Promise.resolve([{ id: 1, state: 'interrupted' }]),
+    ],
+  ])(
+    'waits for a delayed cancellation when the lookup %s',
+    async (_, lookup) => {
+      vi.useFakeTimers()
+      const { saver, downloads, clean, onError } = setup(active)
+      const result = saver.saveBlob(blob).catch((error: unknown) => error)
+
+      await vi.advanceTimersByTimeAsync(0)
+      downloads.search.mockImplementationOnce(lookup)
+      downloads.onChanged.emit({ id: 1, state: { current: 'interrupted' } })
+      downloads.onChanged.emit({ id: 1, error: { current: '' } })
+      await vi.advanceTimersByTimeAsync(5)
+      expect(onError).not.toHaveBeenCalled()
+      expect(downloads.onChanged.listeners.size).toBe(1)
+      downloads.onChanged.emit({ id: 1, error: { current: 'USER_CANCELED' } })
+      await expect(result).resolves.toMatchObject({
+        code: 'USER_CANCELED',
+        reason: 'USER_CANCELED',
+        downloadId: 1,
+      })
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+      clean()
+    },
+  )
 
   it.each(['before ID', 'during lookup'])(
     'accepts a separate error after interruption %s',
