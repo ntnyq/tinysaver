@@ -1,4 +1,4 @@
-import { createDeferred } from '@ntnyq/utils'
+import { createDeferred, isNonEmptyString } from '@ntnyq/utils'
 import { DOWNLOAD_STATE, FINAL_LOOKUP_TIMEOUT } from './constants'
 import { runSafely } from './notifications'
 import type {
@@ -101,7 +101,7 @@ export async function findFinalDownload(
   function onChange(delta: DownloadDelta) {
     const error = delta.error?.current
 
-    if (delta.id === id && error !== undefined && error !== '') {
+    if (delta.id === id && isNonEmptyString(error)) {
       resolve({ id, state: DOWNLOAD_STATE.interrupted, error })
     }
   }
@@ -111,12 +111,12 @@ export async function findFinalDownload(
 
     const item = await Promise.race([lookup(), promise])
 
-    // A failed or stale lookup can precede the browser's error delta.
+    // Firefox can report an interrupted state with a null error before
+    // sending USER_CANCELED in a separate change. Keep the original deadline.
     if (
       changes &&
       (item?.state !== DOWNLOAD_STATE.interrupted ||
-        item.error === undefined ||
-        item.error === '')
+        !isNonEmptyString(item.error))
     ) {
       return await promise
     }

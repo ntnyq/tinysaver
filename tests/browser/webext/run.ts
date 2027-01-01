@@ -115,9 +115,12 @@ await Promise.all(
 
       assert.equal(await readFile(join(out, 'hello.txt'), 'utf8'), 'hello')
       assert.equal(await readFile(join(out, 'concurrent.txt'), 'utf8'), 'hello')
-      const renamed = (await readdir(out)).find(file =>
-        /^hello ?\(1\)\.txt$/u.test(file),
-      )
+      const files = await readdir(out)
+      const renamed = files.find(file => /^hello ?\(1\)\.txt$/u.test(file))
+
+      if (gecko) {
+        assert.ok(!files.some(file => file.startsWith('native-cancel')))
+      }
 
       assert.ok(renamed !== undefined)
       assert.equal(await readFile(join(out, renamed), 'utf8'), 'hello')

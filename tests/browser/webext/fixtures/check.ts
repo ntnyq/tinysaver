@@ -1,5 +1,13 @@
-import { createWebExtensionSaver, saveBlobUrl } from 'tinysaver/webext'
-import type { WebExtensionSaveResult } from 'tinysaver/webext'
+import { createDeferred } from '@ntnyq/utils'
+import {
+  createWebExtensionSaver,
+  saveBlobUrl,
+  WebExtensionSaveError,
+} from 'tinysaver/webext'
+import type {
+  WebExtensionDownloadApi,
+  WebExtensionSaveResult,
+} from 'tinysaver/webext'
 
 interface ExtensionApi {
   downloads: {
@@ -11,7 +19,9 @@ interface ExtensionApi {
   }
 }
 
-declare const browser: ExtensionApi | undefined
+declare const browser:
+  | (ExtensionApi & { downloads: WebExtensionDownloadApi })
+  | undefined
 declare const chrome: ExtensionApi & {
   runtime: {
     sendMessage(
@@ -36,6 +46,63 @@ function checkFiles(
     second.path?.endsWith(second.filename) !== true
   ) {
     throw new Error(JSON.stringify({ first, second }))
+  }
+}
+
+async function checkFirefoxCancellation() {
+  if (
+    location.protocol !== 'moz-extension:' ||
+    typeof browser === 'undefined'
+  ) {
+    return
+  }
+
+  const { downloads } = browser
+  const saver = createWebExtensionSaver({
+    downloads,
+    saveAs: false,
+    timeout: 10000,
+  })
+  const file = new Blob([new Uint8Array(64 * 1024 * 1024)])
+  const started = createDeferred<number>()
+
+  async function cancelAfterProgress(id: number): Promise<number> {
+    const [item] = await downloads.search({ id })
+
+    if (item?.state !== 'in_progress') {
+      throw new Error('Download ended before native cancellation')
+    }
+
+    const received = item.bytesReceived ?? 0
+
+    if (received <= 0) {
+      return cancelAfterProgress(id)
+    }
+
+    await downloads.cancel(id)
+
+    return received
+  }
+
+  const save = saver.saveBlob(file, 'native-cancel.bin', {
+    onDownloadStarted: started.resolve,
+  })
+  const id = await Promise.race([started.promise, save])
+
+  if (typeof id !== 'number') {
+    throw new Error('Download completed before ID assignment')
+  }
+
+  const [received, result] = await Promise.all([
+    cancelAfterProgress(id),
+    save.catch((error: unknown) => error),
+  ])
+
+  if (
+    !(result instanceof WebExtensionSaveError) ||
+    result.code !== 'USER_CANCELED'
+  ) {
+    throw new Error(JSON.stringify({ received, result }))
   }
 }
 
@@ -96,6 +163,8 @@ async function check() {
   ) {
     throw new Error(JSON.stringify({ first, second, text, canceled, revoked }))
   }
+
+  await checkFirefoxCancellation()
 
   return 'ok'
 }

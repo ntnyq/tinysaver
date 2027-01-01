@@ -189,8 +189,8 @@ importers:
   .:
     devDependencies:
       '@ntnyq/linter-rules':
-        specifier: ^0.2.0
-        version: 0.2.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))
+        specifier: ^0.5.0
+        version: 0.5.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))
       '@ntnyq/tsconfig':
         specifier: ^3.1.0
         version: 3.1.0
@@ -331,8 +331,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@ntnyq/linter-rules@0.2.0':
-    resolution: {integrity: sha512-klSsow4z2L31FvrWRKp+kdW3l/wfzTWTBWL5Wi++dBf1OCTI/XIWfs1cG07zicMvCf6/e/nr36XyO1K3inY+Zw==}
+  '@ntnyq/linter-rules@0.5.0':
+    resolution: {integrity: sha512-316UlaFRDvWflDWRWJ72rMqJaHW7pdBKeqJY1Rfd9NixDhT1mdmgFgbPLPdC2ukAcvTBD7Oj6Fwn86pCTxX51Q==}
     engines: {node: ^22.19.0 || >=24}
     peerDependencies:
       eslint: ^10.0.0
@@ -1589,12 +1589,21 @@ packages:
       vite-plus:
         optional: true
 
-  oxlint-plugin-kit@0.4.0:
-    resolution: {integrity: sha512-+pH9Y6Vd5MRFjQvjVkaXaXqZJ6dY2mNwE8unsw3jeBd3Z3KoDap4aBx/FaNOrKaJVWcugz14c3+F/sLByYD+9A==}
+  oxlint-plugin-kit@0.5.0:
+    resolution: {integrity: sha512-nSVW+7AQpyIkAMA4wXj9KZhlTtx27I0KYo8pbSklunItJGAY1PZTsNkBtsGQY32Iky/xRjF8GlkZBbhziesWZg==}
     peerDependencies:
+      '@jest/globals': ^30.0.0
+      '@rstest/core': ^1.0.0
+      mocha: ^11.0.0 || ^12.0.0
       oxlint: ^1.94.0
       vitest: ^4.0.0 || ^5.0.0
     peerDependenciesMeta:
+      '@jest/globals':
+        optional: true
+      '@rstest/core':
+        optional: true
+      mocha:
+        optional: true
       oxlint:
         optional: true
       vitest:
@@ -2081,15 +2090,18 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@ntnyq/linter-rules@0.2.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))':
+  '@ntnyq/linter-rules@0.5.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
       '@eslint/core': 1.2.1
       '@oxlint/plugins': 1.100.0
-      oxlint-plugin-kit: 0.4.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))
+      oxlint-plugin-kit: 0.5.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))
       uncase: 0.3.0
     optionalDependencies:
       oxlint: 1.100.0(oxlint-tsgolint@7.1.2000)
     transitivePeerDependencies:
+      - '@jest/globals'
+      - '@rstest/core'
+      - mocha
       - vitest
 
   '@ntnyq/tsconfig@3.1.0': {}
@@ -3071,7 +3083,7 @@ snapshots:
       '@oxfmt/binding-win32-ia32-msvc': 0.85.0
       '@oxfmt/binding-win32-x64-msvc': 0.85.0
 
-  oxlint-plugin-kit@0.4.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))):
+  oxlint-plugin-kit@0.5.0(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))(vitest@5.1.2(@types/node@26.6.12)(jsdom@31.3.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))):
     dependencies:
       '@oxlint/plugins': 1.100.0
     optionalDependencies:

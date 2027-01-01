@@ -400,7 +400,7 @@ class SaveTask {
   private handleDownloadState(
     id: number,
     state?: string,
-    reason?: string,
+    reason?: string | null,
     item?: DownloadItem,
   ) {
     if (
@@ -427,7 +427,7 @@ class SaveTask {
   private async settleDownload(
     id: number,
     state: Exclude<DownloadState, typeof DOWNLOAD_STATE.inProgress>,
-    nativeReason?: string,
+    nativeReason?: string | null,
     snapshot?: DownloadItem,
   ) {
     if (state === DOWNLOAD_STATE.complete) {
@@ -481,7 +481,9 @@ class SaveTask {
       this.api?.onChanged,
     )
 
-    return item?.state === DOWNLOAD_STATE.interrupted ? item.error : undefined
+    return item?.state === DOWNLOAD_STATE.interrupted
+      ? (item.error ?? undefined)
+      : undefined
   }
 
   private clearTimersAndAbortListener() {

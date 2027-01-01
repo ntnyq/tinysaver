@@ -67,7 +67,7 @@
     "typecheck:webext": "tsc --noEmit -p tests/webext/native && tsc --noEmit -p tests/webext/native/chrome"
   },
   "devDependencies": {
-    "@ntnyq/linter-rules": "^0.2.0",
+    "@ntnyq/linter-rules": "^0.5.0",
     "@ntnyq/tsconfig": "^3.1.0",
     "@ntnyq/utils": "^0.27.2",
     "@playwright/test": "^1.66.1",

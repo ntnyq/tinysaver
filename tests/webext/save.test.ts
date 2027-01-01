@@ -1518,6 +1518,10 @@ describe('terminal event metadata', () => {
       () => Promise.resolve([{ ...active, error: 'NETWORK_FAILED' }]),
     ],
     [
+      'returns a null Firefox interruption reason',
+      () => Promise.resolve([{ id: 1, state: 'interrupted', error: null }]),
+    ],
+    [
       'omits the reason',
       () => Promise.resolve([{ id: 1, state: 'interrupted' }]),
     ],

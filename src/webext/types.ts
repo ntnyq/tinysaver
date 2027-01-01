@@ -33,9 +33,9 @@ export interface DownloadItem {
    */
   state: DownloadState
   /**
-   * Native interruption reason.
+   * Native interruption reason. Firefox can return null before the error delta.
    */
-  error?: string | undefined
+  error?: string | null | undefined
   /**
    * Browser-reported destination path.
    */
